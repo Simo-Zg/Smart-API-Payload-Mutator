@@ -1,0 +1,44 @@
+# ==============================================================================
+# Training Configuration for Smart API Payload Mutator (RL-Agent)
+# ==============================================================================
+
+env:
+  target_url: "http://localhost:3000/api/v1/search"
+  max_episode_steps: 50
+  reward_strategy: "standard"  # Options: standard, aggressive, stealth
+
+model:
+  algorithm: "PPO"             # Options: PPO, DQN
+  policy: "MlpPolicy"
+
+  common:
+    learning_rate: 0.0003
+    gamma: 0.99
+
+  ppo:
+    n_steps: 2048
+    batch_size: 64
+    n_epochs: 10
+    gae_lambda: 0.95
+    clip_range: 0.2
+    ent_coef: 0.01
+
+  dqn:
+    buffer_size: 100000
+    learning_starts: 1000
+    batch_size: 64
+    train_freq: 4
+    gradient_steps: 1
+    exploration_fraction: 0.1
+    exploration_final_eps: 0.05
+    target_update_interval: 1000
+
+training:
+  total_timesteps: 100000
+  eval_frequency: 5000
+  save_frequency: 10000
+
+  checkpoint_dir: "./models/checkpoints"
+  tensorboard_log: "./logs/tensorboard"
+
+  seed: 42
