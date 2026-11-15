@@ -1,0 +1,66 @@
+{
+	auto_https off
+	admin off
+	order coraza_waf first
+
+	log {
+		output stdout
+		format json
+		level {$LOGLEVEL:WARN}
+	}
+}
+
+:{$PORT:8080} {
+	# This endpoint verifies that Caddy and the Coraza handler loaded. Juice Shop
+	# has its own health check in Compose, so this does not proxy to the backend.
+	@lab_health path /__lab_health
+	handle @lab_health {
+		respond "ok" 200
+	}
+
+	# Preserve the official image's include order: engine configuration, user
+	# additions, CRS setup, plugins, CRS rules, and optional overrides.
+	coraza_waf {
+		directives `
+			Include /opt/coraza/config/coraza.conf
+			Include /opt/coraza/config.d/*.conf
+			Include /opt/coraza/config/crs-setup.conf
+
+			Include /opt/coraza/owasp-crs/plugins/*-config.conf
+			Include /opt/coraza/owasp-crs/plugins/*-before.conf
+			Include /opt/coraza/plugins/*-config.conf
+			Include /opt/coraza/plugins/*-before.conf
+
+			Include /opt/coraza/owasp-crs/rules/*.conf
+
+			Include /opt/coraza/owasp-crs/plugins/*-after.conf
+			Include /opt/coraza/plugins/*-after.conf
+			Include /opt/coraza/rules/*.conf
+			Include /opt/coraza/rules.d/*.conf
+			Include /opt/coraza/overrides/*.conf
+		`
+	}
+
+	reverse_proxy {$BACKEND:juice-shop:3000} {
+		trusted_proxies private_ranges
+
+		transport http {
+			dial_timeout {$PROXY_TIMEOUT:30s}
+			read_timeout {$PROXY_TIMEOUT:30s}
+			write_timeout {$PROXY_TIMEOUT:30s}
+			keepalive {$KEEPALIVE_TIMEOUT:60s}
+		}
+	}
+
+	# Caddy's JSON access record includes the custom X-RL-Trace-ID request
+	# header that the Python target adapter will add to every environment step.
+	log {
+		output file {$ACCESSLOG:/var/log/caddy/access.jsonl} {
+			mode 0640
+			roll_size 25MiB
+			roll_keep 5
+			roll_keep_for 168h
+		}
+		format json
+	}
+}

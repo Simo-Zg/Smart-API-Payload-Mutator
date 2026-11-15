@@ -1,0 +1,120 @@
+name: smart-api-mutator-lab
+
+services:
+  juice-shop:
+    image: bkimminich/juice-shop:v20.2.0@sha256:8739101ade29358abb5469ee66ae78e582c97ed0a5543a4ad102e5fa5193526b
+    container_name: rl-juice-shop
+    expose:
+      - "3000"
+    networks:
+      - lab
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3000/')
+          .then(response => process.exit(response.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  coraza:
+    image: ghcr.io/coreruleset/coraza-crs:4.25-caddy-alpine-lts@sha256:8873f6a5042dad27dde7cfc07f6a47d3871cac01f719324d4c24bdabc4a0e07a
+    container_name: rl-coraza-caddy
+    depends_on:
+      juice-shop:
+        condition: service_healthy
+    ports:
+      - "${LAB_BIND_ADDRESS:-127.0.0.1}:${LAB_PORT:-8080}:8080"
+    environment:
+      BACKEND: "juice-shop:3000"
+      PORT: "8080"
+      LOGLEVEL: "${CADDY_LOG_LEVEL:-WARN}"
+      ACCESSLOG: "/var/log/caddy/access.jsonl"
+      PROXY_TIMEOUT: "${LAB_PROXY_TIMEOUT:-30s}"
+      KEEPALIVE_TIMEOUT: "60s"
+
+      # Coraza and OWASP CRS training profile. Override these values in .env
+      # to create difficulty profiles without modifying the Compose file.
+      CORAZA_RULE_ENGINE: "${CORAZA_RULE_ENGINE:-On}"
+      PARANOIA: "${CRS_PARANOIA:-1}"
+      BLOCKING_PARANOIA: "${CRS_BLOCKING_PARANOIA:-1}"
+      ANOMALY_INBOUND: "${CRS_ANOMALY_INBOUND:-5}"
+      ANOMALY_OUTBOUND: "${CRS_ANOMALY_OUTBOUND:-4}"
+
+      # Log every transaction while developing the RL environment. For long
+      # training runs, RelevantOnly reduces disk and processing overhead.
+      CORAZA_AUDIT_ENGINE: "${CORAZA_AUDIT_ENGINE:-On}"
+      CORAZA_AUDIT_LOG: "/var/log/coraza/audit.jsonl"
+      CORAZA_AUDIT_LOG_FORMAT: "JSON"
+      CORAZA_AUDIT_LOG_TYPE: "Serial"
+      CORAZA_AUDIT_LOG_PARTS: "ABFHZ"
+      CORAZA_DEBUG_LOG: "/var/log/coraza/debug.log"
+      CORAZA_DEBUG_LOGLEVEL: "${CORAZA_DEBUG_LOGLEVEL:-1}"
+
+      CORAZA_REQ_BODY_ACCESS: "On"
+      CORAZA_REQ_BODY_LIMIT: "1048576"
+      CORAZA_REQ_BODY_NOFILES_LIMIT: "524288"
+      CORAZA_REQ_BODY_LIMIT_ACTION: "Reject"
+      CORAZA_RESP_BODY_ACCESS: "On"
+      CORAZA_RESP_BODY_LIMIT: "1048576"
+      CORAZA_RESP_BODY_LIMIT_ACTION: "ProcessPartial"
+      CORAZA_RESP_BODY_MIMETYPE: >-
+        text/plain text/html text/xml application/json
+    volumes:
+      - type: bind
+        source: ./waf/Caddyfile
+        target: /config/caddy/Caddyfile
+        read_only: true
+      - type: bind
+        source: ./logs/caddy
+        target: /var/log/caddy
+      - type: bind
+        source: ./logs/coraza
+        target: /var/log/coraza
+      - caddy_data:/data
+    networks:
+      - lab
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - --quiet
+        - --spider
+        - http://127.0.0.1:8080/__lab_health
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  lab:
+    name: smart-api-mutator-lab
+    driver: bridge
+
+volumes:
+  caddy_data:
+    name: smart-api-mutator-caddy-data
+

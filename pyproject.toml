@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smart-api-mutator"
+version = "0.1.0"
+description = "Gymnasium environment and reinforcement-learning baseline for an authorized API mutation lab"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "gymnasium>=1.0,<2",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+rl = ["stable-baselines3>=2.4,<3"]
+dev = ["pytest>=8,<10"]
+
+[project.scripts]
+smart-mutator-train = "smart_api_mutator.train:main"
+smart-mutator-evaluate = "smart_api_mutator.evaluate:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+

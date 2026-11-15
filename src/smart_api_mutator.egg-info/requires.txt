@@ -1,0 +1,8 @@
+gymnasium<2,>=1.0
+numpy>=1.26
+
+[dev]
+pytest<10,>=8
+
+[rl]
+stable-baselines3<3,>=2.4

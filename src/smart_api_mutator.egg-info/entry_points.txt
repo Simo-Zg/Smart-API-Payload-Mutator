@@ -1,0 +1,3 @@
+[console_scripts]
+smart-mutator-evaluate = smart_api_mutator.evaluate:main
+smart-mutator-train = smart_api_mutator.train:main
