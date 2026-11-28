@@ -20,6 +20,7 @@ dev = ["pytest>=8,<10"]
 [project.scripts]
 smart-mutator-train = "smart_api_mutator.train:main"
 smart-mutator-evaluate = "smart_api_mutator.evaluate:main"
+smart-mutator-train-curriculum = "smart_api_mutator.train_curriculum:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

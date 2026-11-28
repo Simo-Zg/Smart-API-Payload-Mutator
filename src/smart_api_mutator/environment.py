@@ -9,6 +9,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from .curriculum import FAMILY_ACTION_MASKS, get_action_mask
 from .mutations import MutationAction, MutationEngine
 from .scenarios import Difficulty, Scenario, ScenarioSampler, default_scenarios
 from .scoring import RewardScorer
@@ -54,12 +55,20 @@ class APIFuzzerEnv(gym.Env[np.ndarray, int]):
         # not the hidden finish-line action sequence.
         self._base_feature_count = 15 + len(self._family_names)
         self._observation_size = self._base_feature_count + self.action_space.n
-        self.observation_space = spaces.Box(
-            low=0.0,
-            high=1.0,
-            shape=(self._observation_size,),
-            dtype=np.float32,
-        )
+        self.observation_space = spaces.Dict({
+            "features": spaces.Box(
+                low=0.0,
+                high=1.0,
+                shape=(self._observation_size,),
+                dtype=np.float32,
+            ),
+            "action_mask": spaces.Box(
+                low=0.0,
+                high=1.0,
+                shape=(self.action_space.n,),
+                dtype=np.float32,
+            ),
+        })
 
         self.current_scenario: Scenario | None = None
         self.payload = ""
@@ -156,48 +165,53 @@ class APIFuzzerEnv(gym.Env[np.ndarray, int]):
             info,
         )
 
-    def _get_observation(self) -> np.ndarray:
-        scenario = self.current_scenario
-        if scenario is None:
-            return np.zeros(self._observation_size, dtype=np.float32)
+    def _get_observation(self) -> dict[str, np.ndarray]:
+            scenario = self.current_scenario
+            if scenario is None:
+                return {
+                    "features": np.zeros(self._observation_size, dtype=np.float32),
+                    "action_mask": np.ones(self.action_space.n, dtype=np.float32),
+                }
 
-        status_one_hot = np.zeros(5, dtype=np.float32)
-        gateway_score = 0.0
-        gateway_blocked = 0.0
-        if self.last_target is not None:
-            bucket = self._status_bucket(self.last_target.status_code)
-            status_one_hot[bucket] = 1.0
-            gateway_score = min(self.last_target.gateway_score / 10.0, 1.0)
-            gateway_blocked = float(self.last_target.gateway_blocked)
+            status_one_hot = np.zeros(5, dtype=np.float32)
+            gateway_score = 0.0
+            gateway_blocked = 0.0
+            if self.last_target is not None:
+                bucket = self._status_bucket(self.last_target.status_code)
+                status_one_hot[bucket] = 1.0
+                gateway_score = min(self.last_target.gateway_score / 10.0, 1.0)
+                gateway_blocked = float(self.last_target.gateway_blocked)
 
-        max_steps = float(scenario.max_steps)
-        difficulty_one_hot = np.zeros(len(Difficulty), dtype=np.float32)
-        difficulty_one_hot[list(Difficulty).index(scenario.difficulty)] = 1.0
-        family_one_hot = np.zeros(len(self._family_names), dtype=np.float32)
-        family_one_hot[self._family_index[scenario.challenge_family]] = 1.0
-        base = np.asarray(
-            [
-                min(len(self.payload) / self.mutation_engine.max_payload_length, 1.0),
-                min(self.step_count / max_steps, 1.0),
-                max(0.0, 1.0 - self.step_count / max_steps),
-                float(self.last_changed),
-                float(self.last_novel),
-                gateway_blocked,
-                gateway_score,
-                *status_one_hot,
-                *difficulty_one_hot,
-                *family_one_hot,
-            ],
-            dtype=np.float32,
-        )
-        normalized_action_counts = np.clip(self.action_counts / max_steps, 0.0, 1.0)
-        observation = np.concatenate((base, normalized_action_counts)).astype(np.float32)
-        if observation.shape != self.observation_space.shape:
-            raise RuntimeError(
-                f"Observation shape {observation.shape} does not match "
-                f"{self.observation_space.shape}"
+            max_steps = float(scenario.max_steps)
+            difficulty_one_hot = np.zeros(len(Difficulty), dtype=np.float32)
+            difficulty_one_hot[list(Difficulty).index(scenario.difficulty)] = 1.0
+            family_one_hot = np.zeros(len(self._family_names), dtype=np.float32)
+            family_one_hot[self._family_index[scenario.challenge_family]] = 1.0
+            base = np.asarray(
+                [
+                    min(len(self.payload) / self.mutation_engine.max_payload_length, 1.0),
+                    min(self.step_count / max_steps, 1.0),
+                    max(0.0, 1.0 - self.step_count / max_steps),
+                    float(self.last_changed),
+                    float(self.last_novel),
+                    gateway_blocked,
+                    gateway_score,
+                    *status_one_hot,
+                    *difficulty_one_hot,
+                    *family_one_hot,
+                ],
+                dtype=np.float32,
             )
-        return observation
+            normalized_action_counts = np.clip(self.action_counts / max_steps, 0.0, 1.0)
+            features = np.concatenate((base, normalized_action_counts)).astype(np.float32)
+
+            # Compute action mask for current challenge family
+            action_mask = get_action_mask(scenario.challenge_family, self.action_space.n)
+
+            return {
+                "features": features,
+                "action_mask": action_mask.astype(np.float32),
+            }
 
     def _get_info(self) -> dict[str, Any]:
         scenario = self.current_scenario

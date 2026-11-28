@@ -1,4 +1,4 @@
-"""Evaluate a random policy or a saved DQN checkpoint."""
+"""Evaluate a random policy or a saved DQN/PPO checkpoint."""
 
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ def evaluate_policy(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--policy", choices=("random", "dqn"), default="random")
+    parser.add_argument("--policy", choices=("random", "dqn", "ppo"), default="random")
     parser.add_argument("--model", type=Path)
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--seed", type=int, default=2026)
@@ -94,16 +94,17 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     model = None
-    if args.policy == "dqn":
+    if args.policy in ("dqn", "ppo"):
         if args.model is None:
-            raise SystemExit("--model is required when --policy=dqn")
+            raise SystemExit("--model is required when --policy=dqn or --policy=ppo")
         try:
-            from stable_baselines3 import DQN
+            from stable_baselines3 import DQN, PPO
         except ImportError as error:
             raise SystemExit(
                 "Stable-Baselines3 is required: pip install -e '.[rl]'"
             ) from error
-        model = DQN.load(args.model)
+        model_class = DQN if args.policy == "dqn" else PPO
+        model = model_class.load(args.model)
 
     summary = evaluate_policy(
         episodes=args.episodes,
