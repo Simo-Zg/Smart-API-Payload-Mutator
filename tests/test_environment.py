@@ -16,7 +16,7 @@ def test_required_sequence_reaches_finish_line() -> None:
     env = APIFuzzerEnv()
     observation, info = env.reset(
         seed=7,
-        options={"scenario_id": "canonicalization_easy"},
+        options={"scenario_id": "xss_script_tag_easy"},
     )
     assert env.observation_space.contains(observation)
     scenario = env.current_scenario
@@ -35,7 +35,7 @@ def test_required_sequence_reaches_finish_line() -> None:
 
 def test_episode_truncates_at_scenario_budget() -> None:
     env = APIFuzzerEnv()
-    env.reset(seed=11, options={"scenario_id": "canonicalization_easy"})
+    env.reset(seed=11, options={"scenario_id": "xss_script_tag_easy"})
     scenario = env.current_scenario
     assert scenario is not None
 

@@ -93,3 +93,32 @@ An HTTP-like status is only one reward component. A successful episode requires
 the target adapter's private `verified_success` signal. Consequently, an ordinary
 success status or a server error cannot accidentally become the finish line.
 
+## Local Juice Shop and Coraza lab
+
+The lab stack publishes only Coraza+Caddy on `127.0.0.1:8080`. Juice Shop stays
+on the private Compose network and cannot be reached directly from the host.
+
+```powershell
+Copy-Item .env.example .env
+docker compose -f docker-compose.lab.yml config
+docker compose -f docker-compose.lab.yml up -d
+docker compose -f docker-compose.lab.yml ps
+```
+
+Open `http://127.0.0.1:8080`. Stop the lab without deleting its Caddy data:
+
+```powershell
+docker compose -f docker-compose.lab.yml down
+```
+
+Structured logs are written to:
+
+```text
+logs/caddy/access.jsonl
+logs/coraza/audit.jsonl
+logs/coraza/debug.log
+```
+
+The future HTTP target adapter will send an `X-RL-Trace-ID` header on every
+environment step, allowing Caddy, Coraza, and the RL event log to be joined.
+

