@@ -1,8 +1,10 @@
 gymnasium<2,>=1.0
 numpy>=1.26
+requests<3,>=2.31
 
 [dev]
 pytest<10,>=8
 
 [rl]
 stable-baselines3<3,>=2.4
+sb3-contrib<3,>=2.4

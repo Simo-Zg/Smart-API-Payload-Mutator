@@ -9,14 +9,17 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
-from .curriculum import FAMILY_ACTION_MASKS, get_action_mask
+from .curriculum import get_action_mask
 from .mutations import MutationAction, MutationEngine
 from .scenarios import Difficulty, Scenario, ScenarioSampler, default_scenarios
 from .scoring import RewardScorer
 from .target import SimulatedTarget, TargetAdapter, TargetResult
 
 
-class APIFuzzerEnv(gym.Env[np.ndarray, int]):
+Observation = np.ndarray
+
+
+class APIFuzzerEnv(gym.Env[Observation, int]):
     """A reproducible discrete-action environment for mutation sequencing."""
 
     metadata = {"render_modes": ["ansi"], "render_fps": 1}
@@ -25,6 +28,7 @@ class APIFuzzerEnv(gym.Env[np.ndarray, int]):
         self,
         *,
         scenarios: Sequence[Scenario] | None = None,
+        sampler: ScenarioSampler | None = None,
         target: TargetAdapter | None = None,
         mutation_engine: MutationEngine | None = None,
         scorer: RewardScorer | None = None,
@@ -36,7 +40,9 @@ class APIFuzzerEnv(gym.Env[np.ndarray, int]):
             raise ValueError("Only render_mode=None or 'ansi' is supported")
 
         self.render_mode = render_mode
-        self.sampler = ScenarioSampler(scenarios or default_scenarios())
+        if sampler is not None and scenarios is not None:
+            raise ValueError("Pass either scenarios or sampler, not both")
+        self.sampler = sampler or ScenarioSampler(scenarios or default_scenarios())
         self.target = target or SimulatedTarget()
         self.mutation_engine = mutation_engine or MutationEngine()
         self.scorer = scorer or RewardScorer()
@@ -55,20 +61,12 @@ class APIFuzzerEnv(gym.Env[np.ndarray, int]):
         # not the hidden finish-line action sequence.
         self._base_feature_count = 15 + len(self._family_names)
         self._observation_size = self._base_feature_count + self.action_space.n
-        self.observation_space = spaces.Dict({
-            "features": spaces.Box(
-                low=0.0,
-                high=1.0,
-                shape=(self._observation_size,),
-                dtype=np.float32,
-            ),
-            "action_mask": spaces.Box(
-                low=0.0,
-                high=1.0,
-                shape=(self.action_space.n,),
-                dtype=np.float32,
-            ),
-        })
+        self.observation_space = spaces.Box(
+            low=0.0,
+            high=1.0,
+            shape=(self._observation_size,),
+            dtype=np.float32,
+        )
 
         self.current_scenario: Scenario | None = None
         self.payload = ""
@@ -88,7 +86,7 @@ class APIFuzzerEnv(gym.Env[np.ndarray, int]):
         *,
         seed: int | None = None,
         options: dict[str, Any] | None = None,
-    ) -> tuple[np.ndarray, dict[str, Any]]:
+    ) -> tuple[Observation, dict[str, Any]]:
         super().reset(seed=seed)
         options = options or {}
         difficulty = options.get("difficulty", self.fixed_difficulty)
@@ -111,12 +109,15 @@ class APIFuzzerEnv(gym.Env[np.ndarray, int]):
         self.episode_return = 0.0
         self._episode_done = False
         self.target.reset(self.current_scenario)
+        # Reset scorer state for new episode
+        if hasattr(self.scorer, "_previous_anomaly_score"):
+            self.scorer._previous_anomaly_score = 0.0
         return self._get_observation(), self._get_info()
 
     def step(
         self,
         action: int,
-    ) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
+    ) -> tuple[Observation, float, bool, bool, dict[str, Any]]:
         if self.current_scenario is None:
             raise RuntimeError("reset() must be called before step()")
         if self._episode_done:
@@ -165,13 +166,10 @@ class APIFuzzerEnv(gym.Env[np.ndarray, int]):
             info,
         )
 
-    def _get_observation(self) -> dict[str, np.ndarray]:
+    def _get_observation(self) -> np.ndarray:
             scenario = self.current_scenario
             if scenario is None:
-                return {
-                    "features": np.zeros(self._observation_size, dtype=np.float32),
-                    "action_mask": np.ones(self.action_space.n, dtype=np.float32),
-                }
+                return np.zeros(self._observation_size, dtype=np.float32)
 
             status_one_hot = np.zeros(5, dtype=np.float32)
             gateway_score = 0.0
@@ -205,13 +203,19 @@ class APIFuzzerEnv(gym.Env[np.ndarray, int]):
             normalized_action_counts = np.clip(self.action_counts / max_steps, 0.0, 1.0)
             features = np.concatenate((base, normalized_action_counts)).astype(np.float32)
 
-            # Compute action mask for current challenge family
-            action_mask = get_action_mask(scenario.challenge_family, self.action_space.n)
+            return features
 
-            return {
-                "features": features,
-                "action_mask": action_mask.astype(np.float32),
-            }
+    def action_masks(self) -> np.ndarray:
+        """Return the valid discrete actions for the active challenge family."""
+        if self.current_scenario is None:
+            return np.ones(self.action_space.n, dtype=bool)
+        return np.asarray(
+            get_action_mask(
+                self.current_scenario.challenge_family,
+                self.action_space.n,
+            ),
+            dtype=bool,
+        )
 
     def _get_info(self) -> dict[str, Any]:
         scenario = self.current_scenario
@@ -228,6 +232,11 @@ class APIFuzzerEnv(gym.Env[np.ndarray, int]):
             "gateway_blocked": bool(
                 self.last_target and self.last_target.gateway_blocked
             ),
+            "gateway_score": self.last_target.gateway_score if self.last_target else 0,
+            "progress": self.last_target.progress if self.last_target else 0.0,
+            "payload": self.payload,
+            "action_history": [action.name for action in self.action_history],
+            "trace_id": self.last_target.trace_id if self.last_target else None,
             "response_signature": (
                 self.last_target.behavior_signature if self.last_target else None
             ),
@@ -254,4 +263,9 @@ class APIFuzzerEnv(gym.Env[np.ndarray, int]):
             f"scenario={scenario_id} step={self.step_count} status={status} "
             f"payload={self.payload!r} return={self.episode_return:.2f}"
         )
+
+    def close(self) -> None:
+        close_target = getattr(self.target, "close", None)
+        if callable(close_target):
+            close_target()
 

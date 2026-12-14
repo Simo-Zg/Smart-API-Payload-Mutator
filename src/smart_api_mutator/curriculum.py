@@ -106,19 +106,18 @@ def make_curriculum_scenarios() -> tuple[Scenario, ...]:
     hard_scenarios = [s for s in base if s.difficulty == Difficulty.HARD]
     
     for stage in stages:
-        if stage.feedback_scale < 1.0:  # Skip stage 1 (same as base)
-            for hs in hard_scenarios:
-                curriculum_id = f"{hs.scenario_id}_{stage.name}"
-                all_scenarios.append(Scenario(
-                    scenario_id=curriculum_id,
-                    challenge_family=hs.challenge_family,
-                    difficulty=hs.difficulty,
-                    seed_payloads=hs.seed_payloads,
-                    required_actions=hs.required_actions,
-                    max_steps=hs.max_steps,
-                    feedback_scale=stage.feedback_scale,
-                    gateway_threshold=hs.gateway_threshold,
-                ))
+        for hs in hard_scenarios:
+            curriculum_id = f"{hs.scenario_id}_{stage.name}"
+            all_scenarios.append(Scenario(
+                scenario_id=curriculum_id,
+                challenge_family=hs.challenge_family,
+                difficulty=hs.difficulty,
+                seed_payloads=hs.seed_payloads,
+                required_actions=hs.required_actions,
+                max_steps=hs.max_steps,
+                feedback_scale=stage.feedback_scale,
+                gateway_threshold=hs.gateway_threshold,
+            ))
     
     return tuple(all_scenarios)
 
@@ -192,10 +191,17 @@ FAMILY_ACTION_MASKS = {
 }
 
 
-def get_action_mask(family: str, action_count: int) -> list[bool]:
+def get_action_mask(family: str, action_count: int) -> np.ndarray:
     """Get boolean mask of allowed actions for a challenge family."""
+    if action_count != len(MutationAction):
+        raise ValueError(
+            f"Expected {len(MutationAction)} actions, received {action_count}"
+        )
     allowed = FAMILY_ACTION_MASKS.get(family, set(MutationAction))
-    return [action in allowed for action in MutationAction]
+    return np.asarray(
+        [action in allowed for action in MutationAction],
+        dtype=bool,
+    )
 
 
 # Curriculum sampler that progresses through stages
@@ -222,7 +228,12 @@ class CurriculumScenarioSampler(ScenarioSampler):
     ) -> Scenario:
         # If curriculum stage is set and no specific scenario requested,
         # sample from scenarios matching that stage
-        if self.curriculum_stage and scenario_id is None and difficulty == Difficulty.HARD:
+        selected_difficulty = Difficulty(difficulty) if difficulty is not None else None
+        if (
+            self.curriculum_stage
+            and scenario_id is None
+            and selected_difficulty is Difficulty.HARD
+        ):
             stage_scenarios = tuple(
                 s for s in self._scenarios 
                 if s.difficulty == Difficulty.HARD and s.scenario_id.endswith(f"_{self.curriculum_stage}")

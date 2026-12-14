@@ -50,6 +50,9 @@ def evaluate_policy(
     returns: list[float] = []
     steps: list[int] = []
     by_difficulty: dict[str, list[bool]] = defaultdict(list)
+    
+    # Check if model supports action masking (MaskablePPO)
+    use_action_masks = hasattr(model, "predict") and "action_masks" in model.predict.__code__.co_varnames if model else False
 
     for episode in range(episodes):
         observation, info = env.reset(seed=seed + episode)
@@ -60,7 +63,11 @@ def evaluate_policy(
             if model is None:
                 action = int(env.action_space.sample())
             else:
-                predicted, _ = model.predict(observation, deterministic=True)
+                if use_action_masks:
+                    action_masks = env.action_masks()
+                    predicted, _ = model.predict(observation, deterministic=True, action_masks=action_masks)
+                else:
+                    predicted, _ = model.predict(observation, deterministic=True)
                 action = int(predicted)
             observation, reward, terminated, truncated, info = env.step(action)
             episode_return += reward
@@ -99,12 +106,19 @@ def main() -> None:
             raise SystemExit("--model is required when --policy=dqn or --policy=ppo")
         try:
             from stable_baselines3 import DQN, PPO
+            from sb3_contrib import MaskablePPO
         except ImportError as error:
             raise SystemExit(
                 "Stable-Baselines3 is required: pip install -e '.[rl]'"
             ) from error
-        model_class = DQN if args.policy == "dqn" else PPO
-        model = model_class.load(args.model)
+        
+        # Try to load as MaskablePPO first (for action masking models), then fall back
+        try:
+            model = MaskablePPO.load(args.model, device="auto")
+        except Exception as e:
+            print(f"MaskablePPO load failed: {e}, trying PPO/DQN...")
+            model_class = DQN if args.policy == "dqn" else PPO
+            model = model_class.load(args.model, device="auto")
 
     summary = evaluate_policy(
         episodes=args.episodes,

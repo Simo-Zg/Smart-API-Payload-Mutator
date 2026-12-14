@@ -20,6 +20,7 @@ class TargetResult:
     verified_success: bool
     progress: float
     infrastructure_error: bool = False
+    trace_id: str | None = None
 
 
 class TargetAdapter(Protocol):

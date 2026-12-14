@@ -1,10 +1,14 @@
 README.md
 pyproject.toml
 src/smart_api_mutator/__init__.py
+src/smart_api_mutator/adaptive_curriculum.py
 src/smart_api_mutator/curriculum.py
 src/smart_api_mutator/environment.py
 src/smart_api_mutator/evaluate.py
+src/smart_api_mutator/her.py
+src/smart_api_mutator/her_buffer.py
 src/smart_api_mutator/http_target.py
+src/smart_api_mutator/multi_task.py
 src/smart_api_mutator/mutations.py
 src/smart_api_mutator/scenarios.py
 src/smart_api_mutator/scoring.py

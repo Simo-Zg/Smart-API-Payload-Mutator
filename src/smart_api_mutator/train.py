@@ -41,7 +41,7 @@ def main() -> None:
     env = Monitor(raw_env)
 
     model = DQN(
-        "MlpPolicy",
+        "MultiInputPolicy",
         env,
         learning_rate=1e-3,
         buffer_size=50_000,

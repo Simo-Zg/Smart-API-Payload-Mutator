@@ -24,6 +24,10 @@ class RewardConfig:
     success_reward: float = 10.00
     truncation_penalty: float = -2.00
     infrastructure_error_penalty: float = -2.00
+    # Anomaly score reward: positive when anomaly score decreases (getting closer to bypass)
+    anomaly_score_reward_scale: float = 0.15
+    # Max anomaly score for normalization (CRS threshold is typically 5, but can go higher)
+    max_anomaly_score: float = 50.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +40,7 @@ class RewardResult:
 class RewardScorer:
     def __init__(self, config: RewardConfig | None = None) -> None:
         self.config = config or RewardConfig()
+        self._previous_anomaly_score: float = 0.0
 
     def score(
         self,
@@ -64,6 +69,16 @@ class RewardScorer:
         progress_gain = max(0.0, target.progress - previous_progress)
         if progress_gain:
             components["progress"] = progress_gain * self.config.progress_reward_scale
+
+        # Anomaly score reward: reward for reducing WAF anomaly score
+        # Positive reward when anomaly score decreases (getting closer to bypass)
+        if target.gateway_score > 0:
+            anomaly_delta = self._previous_anomaly_score - target.gateway_score
+            if anomaly_delta > 0:
+                # Normalize by max anomaly score
+                normalized_delta = min(anomaly_delta / self.config.max_anomaly_score, 1.0)
+                components["anomaly_reduction"] = normalized_delta * self.config.anomaly_score_reward_scale
+        self._previous_anomaly_score = float(target.gateway_score)
 
         if target.verified_success:
             components["success"] = self.config.success_reward

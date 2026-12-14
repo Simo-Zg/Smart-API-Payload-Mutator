@@ -81,6 +81,7 @@ class HTTPTargetAdapter:
                 verified_success=False,
                 progress=0.0,
                 infrastructure_error=True,
+                trace_id=trace_id,
             )
 
         latency_ms = int((time.perf_counter() - request_start) * 1000)
@@ -114,6 +115,7 @@ class HTTPTargetAdapter:
             verified_success=verified_success,
             progress=progress,
             infrastructure_error=False,
+            trace_id=trace_id,
         )
 
     def _select_endpoint_and_payload(

@@ -9,7 +9,20 @@ def test_reset_is_reproducible() -> None:
     first_observation, first_info = first.reset(seed=123)
     second_observation, second_info = second.reset(seed=123)
     assert first_info["scenario_id"] == second_info["scenario_id"]
-    assert np.array_equal(first_observation, second_observation)
+    assert first_observation.keys() == second_observation.keys()
+    for key in first_observation:
+        assert np.array_equal(first_observation[key], second_observation[key])
+
+
+def test_reset_observation_and_action_mask_match_declared_spaces() -> None:
+    env = APIFuzzerEnv()
+    observation, info = env.reset(seed=123)
+
+    assert env.observation_space.contains(observation)
+    assert observation["action_mask"].shape == (env.action_space.n,)
+    assert np.array_equal(observation["action_mask"], env.action_masks())
+    assert info["gateway_score"] == 0
+    assert info["progress"] == 0.0
 
 
 def test_required_sequence_reaches_finish_line() -> None:
