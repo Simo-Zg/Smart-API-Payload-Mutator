@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  lint-and-typecheck:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[rl,dev]"
+          pip install ruff pyright
+      - name: Run Ruff
+        run: ruff check src/ tests/
+      - name: Run Ruff Format Check
+        run: ruff format --check src/ tests/
+      - name: Run Pyright
+        run: pyright src/
+
+  unit-tests:
+    name: Unit Tests (Python 3.11 & 3.12)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[rl,dev]"
+      - name: Run Gymnasium Environment Checker
+        run: python -c "from smart_api_mutator.environment import APIFuzzerEnv; from stable_baselines3.common.env_checker import check_env; check_env(APIFuzzerEnv(), warn=True); print('Environment checker passed')"
+      - name: Run Unit Tests
+        run: pytest tests/ -v --tb=short
+      - name: Run DQN Smoke Test
+        run: |
+          python -m smart_api_mutator.train --timesteps 256 --difficulty easy --output /tmp/smoke_dqn --evaluation-episodes 5
+      - name: Run PPO Smoke Test
+        run: |
+          python -m smart_api_mutator.train_curriculum --algorithm ppo --timesteps 256 --difficulty easy --output /tmp/smoke_ppo --evaluation-episodes 5
+      - name: Run MaskablePPO Smoke Test
+        run: |
+          python -m smart_api_mutator.train_curriculum --algorithm ppo --timesteps 256 --difficulty easy --output /tmp/smoke_maskable --action-masking --evaluation-episodes 5
+
+  docker-config:
+    name: Docker Compose Config Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check docker-compose config
+        run: docker compose -f docker-compose.lab.yml config --quiet
+
+  integration-tests:
+    name: Local Lab Integration Tests (Optional)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Docker
+        uses: docker/setup-buildx-action@v3
+      - name: Start local lab
+        run: docker compose -f docker-compose.lab.yml up -d
+      - name: Wait for health checks
+        run: |
+          for i in {1..30}; do
+            if curl -f http://127.0.0.1:8080/health > /dev/null 2>&1; then
+              echo "Lab is healthy"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Lab failed to become healthy"
+          exit 1
+      - name: Run local lab integration tests
+        run: pytest tests/ -v -m local_lab --tb=short
+      - name: Cleanup
+        run: docker compose -f docker-compose.lab.yml down -v
+
+  pre-commit:
+    name: Pre-commit Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install pre-commit
+        run: pip install pre-commit
+      - name: Run pre-commit
+        run: pre-commit run --all-files

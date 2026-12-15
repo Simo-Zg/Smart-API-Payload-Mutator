@@ -23,11 +23,10 @@ from .curriculum import (
 from .environment import APIFuzzerEnv
 from .evaluate import evaluate_policy
 from .scenarios import Difficulty
-from .her import HERCallback, HERConfig
-from .her_buffer import MaskableRolloutBufferWithHER, HERConfig as HERBufferConfig
 from .multi_task import MultiTaskConfig, make_multi_task_policy
 from .adaptive_curriculum import AdaptiveCurriculumCallback, AdaptiveCurriculumConfig
 from .mutations import MutationAction
+from .target_factory import TargetFactoryConfig, add_target_args, target_config_from_args, create_target
 
 
 def parse_args() -> argparse.Namespace:
@@ -99,37 +98,37 @@ def parse_args() -> argparse.Namespace:
         default=True,
         help="Enable action masking per challenge family",
     )
-    # HER arguments
-    parser.add_argument(
-        "--her",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="Enable Hindsight Experience Replay (HER) for relabeling failed episodes",
-    )
-    parser.add_argument(
-        "--her-n-sampled-goal",
-        type=int,
-        default=4,
-        help="Number of alternative goals to sample per transition",
-    )
-    parser.add_argument(
-        "--her-goal-strategy",
-        choices=("future", "final", "episode"),
-        default="future",
-        help="Goal selection strategy for HER",
-    )
-    parser.add_argument(
-        "--her-min-episode-length",
-        type=int,
-        default=2,
-        help="Minimum episode length for HER relabeling",
-    )
-    parser.add_argument(
-        "--her-ratio",
-        type=float,
-        default=0.3,
-        help="Fraction of HER relabeled samples per batch (for DQN)",
-        )
+    # HER arguments (experimental - not yet production ready)
+    # parser.add_argument(
+    #     "--her",
+    #     action=argparse.BooleanOptionalAction,
+    #     default=False,
+    #     help="Enable Hindsight Experience Replay (HER) for relabeling failed episodes (EXPERIMENTAL)",
+    # )
+    # parser.add_argument(
+    #     "--her-n-sampled-goal",
+    #     type=int,
+    #     default=4,
+    #     help="Number of alternative goals to sample per transition (EXPERIMENTAL)",
+    # )
+    # parser.add_argument(
+    #     "--her-goal-strategy",
+    #     choices=("future", "final", "episode"),
+    #     default="future",
+    #     help="Goal selection strategy for HER (EXPERIMENTAL)",
+    # )
+    # parser.add_argument(
+    #     "--her-min-episode-length",
+    #     type=int,
+    #     default=2,
+    #     help="Minimum episode length for HER relabeling (EXPERIMENTAL)",
+    # )
+    # parser.add_argument(
+    #     "--her-ratio",
+    #     type=float,
+    #     default=0.3,
+    #     help="Fraction of HER relabeled samples per batch (for DQN) (EXPERIMENTAL)",
+    # )
     # Multi-task arguments
     parser.add_argument(
     "--multi-task",
@@ -181,6 +180,7 @@ def parse_args() -> argparse.Namespace:
         default=0.02,
         help="Scale factor for anomaly score reward (per point)",
     )
+    add_target_args(parser)
     return parser.parse_args()
 
 
@@ -312,53 +312,6 @@ class DenseRewardWrapper(gym.Wrapper):
         return obs, reward, terminated, truncated, info
 
 
-class CurriculumProgressCallback(BaseCallback):
-    """Callback to advance curriculum stage based on success rate."""
-    
-    def __init__(self, env: APIFuzzerEnv, stages: list[CurriculumStage],
-                 success_threshold: float = 0.6, verbose: int = 1):
-        super().__init__(verbose)
-        self.env = env
-        self.stages = stages
-        active_stage = getattr(env.sampler, "curriculum_stage", None)
-        self.current_stage_idx = next(
-            (index for index, stage in enumerate(stages) if stage.name == active_stage),
-            0,
-        )
-        self.success_threshold = success_threshold
-        self.episode_successes: list[bool] = []
-        self.window_size = 50
-    
-    def _on_step(self) -> bool:
-        # Check if episode ended
-        if self.locals.get("dones", [False])[0]:
-            info = self.locals.get("infos", [{}])[0]
-            success = info.get("verified_success", False)
-            self.episode_successes.append(success)
-            
-            # Keep rolling window
-            if len(self.episode_successes) > self.window_size:
-                self.episode_successes.pop(0)
-            
-            # Check if we should advance curriculum
-            if len(self.episode_successes) >= self.window_size:
-                success_rate = sum(self.episode_successes) / len(self.episode_successes)
-                if success_rate >= self.success_threshold and self.current_stage_idx < len(self.stages) - 1:
-                    self.current_stage_idx += 1
-                    new_stage = self.stages[self.current_stage_idx]
-                    if hasattr(self.env, "sampler") and isinstance(self.env.sampler, CurriculumScenarioSampler):
-                        self.env.sampler.set_stage(new_stage.name)
-                        if self.verbose:
-                            print(f"\n{'='*60}")
-                            print(f"CURRICULUM ADVANCED: {new_stage.name}")
-                            print(f"  Success rate: {success_rate:.1%}")
-                            print(f"  Feedback scale: {new_stage.feedback_scale}")
-                            print(f"{'='*60}\n")
-                        self.episode_successes.clear()
-        
-        return True
-
-
 def create_env(args: argparse.Namespace) -> gym.Env:
     """Create the Gymnasium environment with all wrappers."""
     scenarios = make_curriculum_scenarios() if args.curriculum else None
@@ -371,7 +324,11 @@ def create_env(args: argparse.Namespace) -> gym.Env:
             curriculum_stage=initial_stage,
         )
 
-    env = APIFuzzerEnv(difficulty=args.difficulty, sampler=sampler)
+    # Create target adapter
+    target_config = target_config_from_args(args)
+    target = create_target(target_config)
+
+    env = APIFuzzerEnv(difficulty=args.difficulty, sampler=sampler, target=target)
     
     # Apply wrappers in order
     if args.action_masking and args.algorithm == "ppo":
@@ -402,15 +359,6 @@ def train_ppo(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
     # Create callbacks
     callbacks = []
     
-    # Create curriculum callback if using curriculum
-    if args.curriculum and args.difficulty == "hard":
-        stages = list(make_curriculum_stages())
-        callbacks.append(CurriculumProgressCallback(
-            env.envs[0].unwrapped,
-            stages,
-            verbose=verbose,
-        ))
-    
     # Create adaptive curriculum callback if enabled
     if args.adaptive_curriculum and args.difficulty == "hard":
         adaptive_config = AdaptiveCurriculumConfig(
@@ -422,15 +370,6 @@ def train_ppo(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
             config=adaptive_config,
             verbose=verbose,
         ))
-    
-    # Create HER callback if enabled
-    if args.her:
-        her_config = HERConfig(
-            n_sampled_goal=args.her_n_sampled_goal,
-            goal_selection_strategy=args.her_goal_strategy,
-            min_episode_length=args.her_min_episode_length,
-        )
-        callbacks.append(HERCallback(her_config, verbose=verbose))
     
     # Combine callbacks
     from stable_baselines3.common.callbacks import CallbackList
@@ -447,32 +386,6 @@ def train_ppo(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
                 ))
     else:
         policy_class = "MlpPolicy"
-    
-    # Use custom rollout buffer with HER support when HER is enabled
-    if args.her:
-        # Create a custom PPO class with our rollout buffer
-        from sb3_contrib.ppo_mask import MaskablePPO as BaseMaskablePPO
-        
-        class HERMaskablePPO(BaseMaskablePPO):
-            def _setup_model(self) -> None:
-                super()._setup_model()
-                # Replace rollout buffer with HER-enabled version
-                self.rollout_buffer = MaskableRolloutBufferWithHER(
-                    buffer_size=self.n_steps,
-                    observation_space=self.observation_space,
-                    action_space=self.action_space,
-                    device=self.device,
-                    gae_lambda=self.gae_lambda,
-                    gamma=self.gamma,
-                    n_envs=self.n_envs,
-                    her_config=HERBufferConfig(
-                        n_sampled_goal=args.her_n_sampled_goal,
-                        goal_selection_strategy=args.her_goal_strategy,
-                        min_episode_length=args.her_min_episode_length,
-                    ),
-                )
-        
-        PPO = HERMaskablePPO
     
     model = PPO(
             policy_class,
@@ -505,15 +418,6 @@ def train_dqn(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
     
     # Create callbacks
     callbacks = []
-    
-    # Create HER callback if enabled
-    if args.her:
-        her_config = HERConfig(
-            n_sampled_goal=args.her_n_sampled_goal,
-            goal_selection_strategy=args.her_goal_strategy,
-            min_episode_length=args.her_min_episode_length,
-        )
-        callbacks.append(HERCallback(her_config, verbose=verbose))
     
     # Combine callbacks
     callback = CallbackList(callbacks) if callbacks else None
@@ -565,12 +469,14 @@ def main() -> None:
     model.save(args.output)
     raw_env.close()
     
-    # Evaluate
+    # Evaluate with target config
+    target_config = target_config_from_args(args)
     summary = evaluate_policy(
         episodes=args.evaluation_episodes,
         seed=args.seed + 100_000,
         difficulty=args.difficulty,
         model=model,
+        target_config=target_config,
     )
     print(f"\nmodel={args.output}")
     print(summary.format())

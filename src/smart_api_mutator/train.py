@@ -8,6 +8,7 @@ from pathlib import Path
 from .environment import APIFuzzerEnv
 from .evaluate import evaluate_policy
 from .scenarios import Difficulty
+from .target_factory import TargetFactoryConfig, add_target_args, target_config_from_args, create_target
 
 
 def parse_args() -> argparse.Namespace:
@@ -22,6 +23,7 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Enable Stable-Baselines3 training logs",
     )
+    add_target_args(parser)
     return parser.parse_args()
 
 
@@ -36,12 +38,16 @@ def main() -> None:
             "Stable-Baselines3 is required: pip install -e '.[rl]'"
         ) from error
 
-    raw_env = APIFuzzerEnv(difficulty=args.difficulty)
+    # Create target adapter
+    target_config = target_config_from_args(args)
+    target = create_target(target_config)
+
+    raw_env = APIFuzzerEnv(difficulty=args.difficulty, target=target)
     check_env(raw_env, warn=True)
     env = Monitor(raw_env)
 
     model = DQN(
-        "MultiInputPolicy",
+        "MlpPolicy",
         env,
         learning_rate=1e-3,
         buffer_size=50_000,

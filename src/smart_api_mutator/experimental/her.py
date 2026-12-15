@@ -1,5 +1,18 @@
 """HER (Hindsight Experience Replay) callback for Stable-Baselines3.
 
+WARNING: This implementation is EXPERIMENTAL and not production-ready.
+
+Known issues:
+- Incomplete episode processing in _process_episode()
+- Debug print statements instead of proper logging
+- Modifies rollout buffer directly without recomputing values/log_probs
+- May violate on-policy assumptions for PPO
+- Does not properly handle action masks for HER transitions
+- _add_her_to_rollout_buffer sets values/log_probs to 0.0 instead of recomputing
+
+This implementation is kept for research purposes only.
+Do not use in production.
+
 This implements HER by post-processing completed episodes and adding
 relabeled transitions to the replay buffer (DQN) or modifying
 rollout buffer rewards (PPO).

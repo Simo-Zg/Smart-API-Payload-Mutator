@@ -3,15 +3,24 @@
 from __future__ import annotations
 
 import argparse
+import logging
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 
 from .environment import APIFuzzerEnv
 from .scenarios import Difficulty
+from .target_factory import TargetFactoryConfig, add_target_args, target_config_from_args, create_target
+
+logger = logging.getLogger(__name__)
+
+
+class MaskablePredictor(Protocol):
+    """Protocol for models that support action_masks in predict()."""
+    def predict(self, observation, deterministic: bool = False, action_masks=None): ...
 
 
 @dataclass(slots=True)
@@ -38,21 +47,40 @@ class EvaluationSummary:
         return "\n".join(lines)
 
 
+def _supports_action_masks(model: Any) -> bool:
+    """Check if model supports action_masks parameter in predict()."""
+    if model is None:
+        return False
+    # Check for MaskablePPO from sb3-contrib
+    try:
+        from sb3_contrib import MaskablePPO
+        return isinstance(model, MaskablePPO)
+    except ImportError:
+        pass
+    # Fallback: check if predict signature includes action_masks
+    if hasattr(model, "predict"):
+        import inspect
+        sig = inspect.signature(model.predict)
+        return "action_masks" in sig.parameters
+    return False
+
+
 def evaluate_policy(
     *,
     episodes: int,
     seed: int,
     difficulty: Difficulty | str | None,
     model: Any | None = None,
+    target_config: TargetFactoryConfig | None = None,
 ) -> EvaluationSummary:
-    env = APIFuzzerEnv(difficulty=difficulty)
+    target = create_target(target_config or TargetFactoryConfig())
+    env = APIFuzzerEnv(difficulty=difficulty, target=target)
     successes = 0
     returns: list[float] = []
     steps: list[int] = []
     by_difficulty: dict[str, list[bool]] = defaultdict(list)
-    
-    # Check if model supports action masking (MaskablePPO)
-    use_action_masks = hasattr(model, "predict") and "action_masks" in model.predict.__code__.co_varnames if model else False
+
+    use_action_masks = _supports_action_masks(model)
 
     for episode in range(episodes):
         observation, info = env.reset(seed=seed + episode)
@@ -95,6 +123,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--difficulty", choices=tuple(item.value for item in Difficulty))
+    add_target_args(parser)
     return parser.parse_args()
 
 
@@ -116,15 +145,18 @@ def main() -> None:
         try:
             model = MaskablePPO.load(args.model, device="auto")
         except Exception as e:
-            print(f"MaskablePPO load failed: {e}, trying PPO/DQN...")
+            logger.info("MaskablePPO load failed: %s, trying PPO/DQN...", e)
             model_class = DQN if args.policy == "dqn" else PPO
             model = model_class.load(args.model, device="auto")
+
+    target_config = target_config_from_args(args)
 
     summary = evaluate_policy(
         episodes=args.episodes,
         seed=args.seed,
         difficulty=args.difficulty,
         model=model,
+        target_config=target_config,
     )
     print(summary.format())
 

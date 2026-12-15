@@ -1,5 +1,20 @@
 """Custom Rollout Buffer with HER support for MaskablePPO.
 
+WARNING: This implementation is EXPERIMENTAL and not production-ready.
+
+Known issues:
+- Incomplete episode processing in _process_episode() (just has 'pass')
+- Debug print statements instead of proper logging
+- _process_episode() doesn't actually process episodes - just has 'pass'
+- add_her_transitions() tries to use predict_values/get_log_prob which may not exist
+- Debug print statements in add() and compute_returns_and_advantage()
+- May violate on-policy assumptions for PPO
+- Does not properly handle action masks for HER transitions
+- _process_episode() is incomplete - just has 'pass'
+
+This implementation is kept for research purposes only.
+Do not use in production.
+
 This implements a proper RolloutBuffer that:
 1. Stores episode transitions
 2. After episode completion, generates HER relabeled transitions

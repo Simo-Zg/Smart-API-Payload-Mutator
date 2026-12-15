@@ -5,10 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional
 
+import logging
 import numpy as np
 from stable_baselines3.common.callbacks import BaseCallback
 
 from .curriculum import CurriculumStage, CurriculumScenarioSampler, make_curriculum_stages
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,13 +123,17 @@ class AdaptiveCurriculumCallback(BaseCallback):
                 self._sampler.set_stage(new_stage.name)
             
             if self.verbose > 0:
-                print(f"\n{'='*60}")
-                print(f"ADAPTIVE CURRICULUM ADVANCED: {new_stage.name}")
-                print(f"  Success rate: {success_rate:.1%}")
-                print(f"  Episodes: {len(self.episode_successes)}")
-                print(f"  Stage {self.current_stage_idx + 1}/{len(self.stages)}")
-                print(f"  Feedback scale: {new_stage.feedback_scale_multiplier}")
-                print(f"{'='*60}\n")
+                logger.info(
+                    "\n%s\nADAPTIVE CURRICULUM ADVANCED: %s\n  Success rate: %.1f%%\n  Episodes: %d\n  Stage %d/%d\n  Feedback scale: %s\n%s",
+                    "=" * 60,
+                    new_stage.name,
+                    success_rate * 100,
+                    len(self.episode_successes),
+                    self.current_stage_idx + 1,
+                    len(self.stages),
+                    new_stage.feedback_scale,
+                    "=" * 60,
+                )
             
             # Reset episode tracking for new stage
             self.episode_successes.clear()

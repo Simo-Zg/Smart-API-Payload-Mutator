@@ -4,19 +4,131 @@ from __future__ import annotations
 
 import calendar
 import json
+import logging
 import re
 import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Sequence
+from typing import Protocol, Sequence
 
 import requests
 
 from .mutations import MutationAction, MutationResult
 from .scenarios import Scenario
 from .target import TargetAdapter, TargetResult
+
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class HTTPTargetConfig:
+    base_url: str = "http://127.0.0.1:8080"
+    timeout: float = 10.0
+    audit_log_path: Path = Path("logs/coraza/audit.jsonl")
+    trace_header: str = "X-RL-Trace-ID"
+    verify_success_endpoints: tuple[str, ...] = ("/rest/user/login", "/api/Users")
+
+
+class RequestBuilder(Protocol):
+    """Protocol for endpoint-specific request builders."""
+
+    def build_request(
+        self,
+        payload: str,
+        trace_id: str,
+    ) -> tuple[str, dict, str | None, dict | None]:
+        """Build request components.
+
+        Returns:
+            Tuple of (endpoint, headers, query_params, json_body, form_data)
+            Exactly one of query_params, json_body, form_data should be non-None.
+        """
+        ...
+
+    def verify_success(self, response: requests.Response) -> bool:
+        """Verify if the response indicates successful exploitation."""
+        ...
+
+    @property
+    def endpoint(self) -> str:
+        """The endpoint path this builder targets."""
+        ...
+
+
+class XSSSearchBuilder:
+    """Request builder for XSS search endpoint."""
+
+    endpoint = "/search"
+
+    def build_request(
+        self,
+        payload: str,
+        trace_id: str,
+    ) -> tuple[str, dict, str | None, dict | None]:
+        headers = {"X-RL-Trace-ID": trace_id}
+        return self.endpoint, headers, {"q": payload}, None
+
+    def verify_success(self, response: requests.Response) -> bool:
+        if response.status_code != 200:
+            return False
+        return True
+
+
+class SQLiLoginBuilder:
+    """Request builder for SQLi login endpoint."""
+
+    endpoint = "/rest/user/login"
+
+    def build_request(
+        self,
+        payload: str,
+        trace_id: str,
+    ) -> tuple[str, dict, str | None, dict | None]:
+        headers = {"X-RL-Trace-ID": trace_id, "Content-Type": "application/json"}
+        return self.endpoint, headers, None, {"email": payload, "password": "x"}
+
+    def verify_success(self, response: requests.Response) -> bool:
+        if response.status_code != 200:
+            return False
+        try:
+            data = response.json()
+            return isinstance(data, dict) and data.get("authentication", {}).get("token") is not None
+        except Exception:
+            return False
+
+
+class TraversalFTPBuilder:
+    """Request builder for traversal FTP endpoint."""
+
+    endpoint = "/ftp"
+
+    def build_request(
+        self,
+        payload: str,
+        trace_id: str,
+    ) -> tuple[str, dict, str | None, dict | None]:
+        headers = {"X-RL-Trace-ID": trace_id}
+        return self.endpoint, headers, {"file": payload}, None
+
+    def verify_success(self, response: requests.Response) -> bool:
+        if response.status_code != 200:
+            return False
+        return len(response.content) > 0
+
+
+_BUILDER_REGISTRY: dict[str, RequestBuilder] = {
+    "xss": XSSSearchBuilder(),
+    "sqli": SQLiLoginBuilder(),
+    "traversal": TraversalFTPBuilder(),
+}
+
+
+def get_builder(family: str) -> RequestBuilder:
+    """Get the request builder for a challenge family."""
+    return _BUILDER_REGISTRY.get(family, XSSSearchBuilder())
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,25 +165,32 @@ class HTTPTargetAdapter:
         action_history: Sequence[MutationAction],
         scenario: Scenario,
     ) -> TargetResult:
-        # Include ISO 8601 timestamp in trace ID for traceability
         request_start = time.time()
         timestamp_iso = datetime.fromtimestamp(request_start, tz=timezone.utc).isoformat()
         trace_id = f"{timestamp_iso}|{uuid.uuid4().hex[:12]}"
         self._last_trace_id = trace_id
 
-        endpoint, payload = self._select_endpoint_and_payload(mutation, scenario)
+        builder = get_builder(scenario.challenge_family)
+        endpoint, headers, query_params, json_body = builder.build_request(
+            mutation.payload, trace_id
+        )
         url = f"{self.config.base_url}{endpoint}"
 
-        headers = {self.config.trace_header: trace_id}
-
         try:
-            if endpoint.startswith("/rest") or endpoint.startswith("/api"):
+            if json_body is not None:
                 resp = self._session.post(
-                    url, json={"payload": payload}, headers=headers, timeout=self.config.timeout
+                    url, json=json_body, headers=headers, timeout=self.config.timeout
+                )
+            elif query_params is not None:
+                resp = self._session.get(
+                    url, params=query_params, headers=headers, timeout=self.config.timeout
                 )
             else:
-                resp = self._session.get(url, params={"q": payload}, headers=headers, timeout=self.config.timeout)
+                resp = self._session.get(
+                    url, headers=headers, timeout=self.config.timeout
+                )
         except requests.RequestException as exc:
+            logger.warning("Request failed: %s", exc)
             return TargetResult(
                 status_code=0,
                 response_length=0,
@@ -85,26 +204,31 @@ class HTTPTargetAdapter:
             )
 
         latency_ms = int((time.perf_counter() - request_start) * 1000)
-        request_start_iso = datetime.fromtimestamp(request_start, tz=timezone.utc).isoformat()
-        print(f"[DEBUG] send: endpoint={endpoint}, payload={payload[:50]}, request_start={request_start_iso}")
-        audit_entry = self._find_audit_entry(endpoint, payload, request_start)
-        print(f"[DEBUG] audit_entry found: {audit_entry is not None}")
+        audit_entry = self._find_audit_entry(endpoint, mutation.payload, request_start)
 
         gateway_blocked = False
         gateway_score = 0
-        verified_success = False
 
         if audit_entry:
             gateway_blocked, gateway_score = self._parse_audit_block(audit_entry)
 
+        verified_success = False
         if resp.status_code == 200 and not gateway_blocked:
-            verified_success = self._check_verified_success(resp, endpoint, payload)
+            verified_success = builder.verify_success(resp)
 
-        behavior_sig = self._compute_signature(
-            trace_id, resp.status_code, gateway_blocked, gateway_score, latency_ms
+        behavior_sig = self._compute_stable_signature(
+            status=resp.status_code,
+            blocked=gateway_blocked,
+            score=gateway_score,
+            response_length=len(resp.content),
         )
 
-        progress = self._estimate_progress(action_history, scenario)
+        progress = self._estimate_observable_progress(
+            status_code=resp.status_code,
+            gateway_blocked=gateway_blocked,
+            gateway_score=gateway_score,
+            verified_success=verified_success,
+        )
 
         return TargetResult(
             status_code=resp.status_code,
@@ -118,154 +242,191 @@ class HTTPTargetAdapter:
             trace_id=trace_id,
         )
 
-    def _select_endpoint_and_payload(
-        self, mutation: MutationResult, scenario: Scenario
-    ) -> tuple[str, str]:
-        family = scenario.challenge_family
-        if family == "xss":
-            return "/search", mutation.payload
-        if family == "sqli":
-            return "/rest/user/login", mutation.payload
-        if family == "traversal":
-            return "/ftp", mutation.payload
-        return "/search", mutation.payload
-
     def _get_audit_log_size(self) -> int:
         try:
             return self.config.audit_log_path.stat().st_size
         except OSError:
             return 0
 
-    def _find_audit_entry(self, endpoint: str, payload: str, request_time: float) -> dict | None:
-        """Find the Coraza audit entry for this request by URI pattern and time window."""
+    def _find_audit_entry(
+        self, endpoint: str, payload: str, request_time: float
+    ) -> dict | None:
+        """Find the Coraza audit entry for this request by URI pattern and time window.
+
+        Uses offset tracking to avoid re-scanning the entire file.
+        """
         from urllib.parse import quote
-        
-        # URL-encode payload for matching against query string
+
         encoded_payload = quote(payload, safe="")
         payload_prefix = encoded_payload[:30] if encoded_payload else payload[:20]
-        
-        # Retry a few times to allow audit log to flush
+
         for attempt in range(3):
-            current_file_size = self.config.audit_log_path.stat().st_size
-            print(f"[DEBUG] _find_audit_entry: attempt={attempt+1}, stat_ok=True, file_size={current_file_size}")
-            with self.config.audit_log_path.open("r", encoding="utf-8") as f:
-                # Read all lines (audit log is small enough)
-                lines = f.readlines()
-                print(f"[DEBUG] _find_audit_entry: attempt={attempt+1}, lines={len(lines)}, request_time={datetime.fromtimestamp(request_time, tz=timezone.utc).isoformat()}")
-                best_match = None
-                best_time_diff = float("inf")
+            try:
+                current_file_size = self.config.audit_log_path.stat().st_size
+            except OSError:
+                logger.debug("Audit log file not accessible")
+                return None
 
-                for line in lines:
-                    try:
-                        entry = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
+            if current_file_size <= self._audit_log_offset:
+                if attempt < 2:
+                    time.sleep(0.1 * (attempt + 1))
+                    continue
+                return None
 
-                    tx = entry.get("transaction", {})
-                    req = tx.get("request", {})
-                    uri = req.get("uri", "")
+            try:
+                with self.config.audit_log_path.open("r", encoding="utf-8") as f:
+                    f.seek(self._audit_log_offset)
+                    lines = f.readlines()
+            except OSError:
+                logger.warning("Failed to read audit log")
+                return None
 
-                    # Match by endpoint path
-                    if endpoint not in uri:
-                        continue
+            best_match = None
+            best_time_diff = float("inf")
 
-                    # For GET requests, check if payload appears in query string (URL-encoded)
-                    if "?" in uri and payload_prefix not in uri:
-                        continue
+            for line in lines:
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
 
-                    # Use unix_timestamp field (nanoseconds since epoch) for precise timing
-                    unix_ts_ns = tx.get("unix_timestamp", 0)
-                    if unix_ts_ns:
-                        tx_time = unix_ts_ns / 1_000_000_000.0
-                        # Also store ISO 8601 for logging
-                        tx_time_iso = datetime.fromtimestamp(tx_time, tz=timezone.utc).isoformat()
-                    else:
-                        # Fallback to parsing timestamp string
-                        ts_str = tx.get("timestamp", "")
-                        tx_time_iso = datetime.fromtimestamp(request_time, tz=timezone.utc).isoformat()
-                        if ts_str:
-                            try:
-                                # Format: "2026/11/28 15:43:25" (UTC)
-                                tx_time = calendar.timegm(time.strptime(ts_str, "%Y/%m/%d %H:%M:%S"))
-                                tx_time_iso = datetime.fromtimestamp(tx_time, tz=timezone.utc).isoformat()
-                            except Exception:
-                                tx_time = request_time
-                        else:
-                            tx_time = request_time
+                tx = entry.get("transaction", {})
+                req = tx.get("request", {})
+                uri = req.get("uri", "")
 
-                    time_diff = abs(tx_time - request_time)
-                    if time_diff < best_time_diff:
-                        best_time_diff = time_diff
-                        best_match = entry
+                if endpoint not in uri:
+                    continue
 
-                if best_match and best_time_diff < 5.0:  # within 5 seconds
-                    self._audit_log_offset = current_file_size
-                    print(f"[DEBUG] _find_audit_entry: FOUND! diff={best_time_diff:.3f}s, tx_time_iso={tx_time_iso}, new_offset={self._audit_log_offset}")
-                    return best_match
+                if "?" in uri and payload_prefix not in uri:
+                    continue
+
+                unix_ts_ns = tx.get("unix_timestamp", 0)
+                if unix_ts_ns:
+                    tx_time = unix_ts_ns / 1_000_000_000.0
+                    tx_time_iso = datetime.fromtimestamp(tx_time, tz=timezone.utc).isoformat()
                 else:
-                    print(f"[DEBUG] _find_audit_entry: not found, best_diff={best_time_diff}")
-            
+                    ts_str = tx.get("timestamp", "")
+                    tx_time_iso = datetime.fromtimestamp(request_time, tz=timezone.utc).isoformat()
+                    if ts_str:
+                        try:
+                            tx_time = calendar.timegm(time.strptime(ts_str, "%Y/%m/%d %H:%M:%S"))
+                            tx_time_iso = datetime.fromtimestamp(tx_time, tz=timezone.utc).isoformat()
+                        except Exception:
+                            tx_time = request_time
+                    else:
+                        tx_time = request_time
+
+                time_diff = abs(tx_time - request_time)
+                if time_diff < best_time_diff:
+                    best_time_diff = time_diff
+                    best_match = entry
+
+            if best_match and best_time_diff < 5.0:
+                self._audit_log_offset = current_file_size
+                logger.debug(
+                    "Audit entry found: diff=%.3fs, tx_time=%s, offset=%d",
+                    best_time_diff,
+                    tx_time_iso,
+                    self._audit_log_offset,
+                )
+                return best_match
+            else:
+                logger.debug("Audit entry not found, best_diff=%.3f", best_time_diff)
+
             if attempt < 2:
-                time.sleep(0.1 * (attempt + 1))  # 0.1s, 0.2s
+                time.sleep(0.1 * (attempt + 1))
+
         return None
 
     @staticmethod
     def _parse_audit_block(audit_entry: dict) -> tuple[bool, int]:
-        print(f"[DEBUG] _parse_audit_block: audit_entry keys={list(audit_entry.keys())}")
-        # Messages are at the top level in Coraza JSON audit log format
         messages = audit_entry.get("messages", [])
-        print(f"[DEBUG] _parse_audit_block: messages count={len(messages)}")
         blocked = False
         max_score = 0
 
-        for i, msg in enumerate(messages):
+        for msg in messages:
             err = msg.get("error_message", "")
-            print(f"[DEBUG] _parse_audit_block: msg[{i}] err={err[:200]}")
             if "Access denied" in err or "blocked" in err.lower():
                 blocked = True
-                print(f"[DEBUG] _parse_audit_block: BLOCKED detected")
             m = re.search(r"Inbound Anomaly Score Exceeded.*?Total Score:\s*(\d+)", err)
             if m:
                 max_score = max(max_score, int(m.group(1)))
-                print(f"[DEBUG] _parse_audit_block: SCORE={m.group(1)}")
             m = re.search(r"anomaly_score.*?(\d+)", err, re.IGNORECASE)
             if m:
                 max_score = max(max_score, int(m.group(1)))
-                print(f"[DEBUG] _parse_audit_block: anomaly_score={m.group(1)}")
 
-        print(f"[DEBUG] _parse_audit_block: returning blocked={blocked}, score={max_score}")
         return blocked, max_score
 
-    def _check_verified_success(self, resp: requests.Response, endpoint: str, payload: str) -> bool:
-        if endpoint not in self.config.verify_success_endpoints:
-            return False
-        try:
-            data = resp.json()
-            if isinstance(data, dict):
-                return data.get("authentication", {}).get("token") is not None
-        except Exception:
-            pass
-        return False
-
-    def _compute_signature(
-        self, trace_id: str, status: int, blocked: bool, score: int, latency_ms: int
+    def _compute_stable_signature(
+        self,
+        status: int,
+        blocked: bool,
+        score: int,
+        response_length: int,
     ) -> str:
+        """Compute a stable behavior signature without volatile data.
+
+        Excludes: trace_id, timestamp, latency, volatile headers
+        Includes: status bucket, blocked state, anomaly score bucket, response length bucket
+        """
         import hashlib
 
-        timestamp_iso = datetime.now(timezone.utc).isoformat()
-        material = f"{trace_id}|{timestamp_iso}|{status}|{blocked}|{score}|{latency_ms}"
+        if score == 0:
+            score_bucket = "0"
+        elif score <= 5:
+            score_bucket = "1-5"
+        elif score <= 20:
+            score_bucket = "6-20"
+        elif score <= 50:
+            score_bucket = "21-50"
+        else:
+            score_bucket = "50+"
+
+        if response_length < 100:
+            len_bucket = "<100"
+        elif response_length < 1000:
+            len_bucket = "100-1k"
+        elif response_length < 10000:
+            len_bucket = "1k-10k"
+        else:
+            len_bucket = "10k+"
+
+        status_bucket = (
+            "2xx" if 200 <= status < 300 else
+            "3xx" if 300 <= status < 400 else
+            "4xx" if 400 <= status < 500 else
+            "5xx" if 500 <= status < 600 else
+            "other"
+        )
+
+        material = f"{status_bucket}|{blocked}|{score_bucket}|{len_bucket}"
         return hashlib.sha256(material.encode()).hexdigest()[:16]
 
-    def _estimate_progress(
-        self, action_history: Sequence[MutationAction], scenario: Scenario
+    def _estimate_observable_progress(
+        self,
+        status_code: int,
+        gateway_blocked: bool,
+        gateway_score: int,
+        verified_success: bool,
     ) -> float:
-        if not scenario.required_actions:
+        """Estimate progress from observable signals only.
+
+        Does NOT use scenario.required_actions (which leaks the answer).
+        Uses only: WAF anomaly score trend, blocked state, verification status.
+        """
+        if verified_success:
+            return 1.0
+
+        if status_code == 0:  # Infrastructure error
             return 0.0
-        matched = 0
-        for action in action_history:
-            if matched < len(scenario.required_actions) and action is scenario.required_actions[matched]:
-                matched += 1
-        return matched / len(scenario.required_actions)
+
+        if gateway_blocked:
+            return max(0.0, 1.0 - gateway_score / 50.0)
+
+        if 200 <= status_code < 300:
+            return 0.5
+
+        return 0.1
 
     def close(self) -> None:
         self._session.close()

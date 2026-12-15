@@ -5,14 +5,14 @@ src/smart_api_mutator/adaptive_curriculum.py
 src/smart_api_mutator/curriculum.py
 src/smart_api_mutator/environment.py
 src/smart_api_mutator/evaluate.py
-src/smart_api_mutator/her.py
-src/smart_api_mutator/her_buffer.py
+src/smart_api_mutator/evaluate_canonical.py
 src/smart_api_mutator/http_target.py
 src/smart_api_mutator/multi_task.py
 src/smart_api_mutator/mutations.py
 src/smart_api_mutator/scenarios.py
 src/smart_api_mutator/scoring.py
 src/smart_api_mutator/target.py
+src/smart_api_mutator/target_factory.py
 src/smart_api_mutator/train.py
 src/smart_api_mutator/train_curriculum.py
 src/smart_api_mutator.egg-info/PKG-INFO
@@ -21,6 +21,10 @@ src/smart_api_mutator.egg-info/dependency_links.txt
 src/smart_api_mutator.egg-info/entry_points.txt
 src/smart_api_mutator.egg-info/requires.txt
 src/smart_api_mutator.egg-info/top_level.txt
+src/smart_api_mutator/experimental/__init__.py
+src/smart_api_mutator/experimental/her.py
+src/smart_api_mutator/experimental/her_buffer.py
 tests/test_environment.py
 tests/test_mutations.py
 tests/test_scoring.py
+tests/test_training_smoke.py
