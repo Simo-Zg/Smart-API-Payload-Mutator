@@ -8,7 +8,11 @@ from pathlib import Path
 from .environment import APIFuzzerEnv
 from .evaluate import evaluate_policy
 from .scenarios import Difficulty
-from .target_factory import TargetFactoryConfig, add_target_args, target_config_from_args, create_target
+from .target_factory import (
+    add_target_args,
+    create_target,
+    target_config_from_args,
+)
 
 
 def parse_args() -> argparse.Namespace:

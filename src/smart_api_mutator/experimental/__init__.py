@@ -11,8 +11,8 @@ They are kept for research purposes only.
 from __future__ import annotations
 
 from .her import HERCallback, HERConfig, make_her_callback
+from .her_buffer import HERConfig as HERBufferConfig
 from .her_buffer import (
-    HERConfig as HERBufferConfig,
     MaskableRolloutBufferWithHER,
     make_her_rollout_buffer,
 )

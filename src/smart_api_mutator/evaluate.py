@@ -13,7 +13,12 @@ import numpy as np
 
 from .environment import APIFuzzerEnv
 from .scenarios import Difficulty
-from .target_factory import TargetFactoryConfig, add_target_args, target_config_from_args, create_target
+from .target_factory import (
+    TargetFactoryConfig,
+    add_target_args,
+    create_target,
+    target_config_from_args,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -134,13 +139,13 @@ def main() -> None:
         if args.model is None:
             raise SystemExit("--model is required when --policy=dqn or --policy=ppo")
         try:
-            from stable_baselines3 import DQN, PPO
             from sb3_contrib import MaskablePPO
+            from stable_baselines3 import DQN, PPO
         except ImportError as error:
             raise SystemExit(
                 "Stable-Baselines3 is required: pip install -e '.[rl]'"
             ) from error
-        
+
         # Try to load as MaskablePPO first (for action masking models), then fall back
         try:
             model = MaskablePPO.load(args.model, device="auto")

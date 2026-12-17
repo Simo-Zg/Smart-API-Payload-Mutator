@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Literal
 
 from .http_target import HTTPTargetAdapter, HTTPTargetConfig
-from .target import SimulatedTarget, TargetAdapter
 from .scenarios import Scenario
+from .target import SimulatedTarget, TargetAdapter
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,20 +28,20 @@ def create_target(
     """Create a target adapter based on configuration."""
     if config.mode == "simulated":
         return SimulatedTarget()
-    
+
     if config.mode == "local-http":
         # Security check: reject non-loopback unless explicitly allowed
         from urllib.parse import urlparse
         parsed = urlparse(config.base_url)
         host = parsed.hostname or ""
         is_loopback = host in ("127.0.0.1", "localhost", "::1")
-        
+
         if not is_loopback and not config.allow_remote:
             raise ValueError(
                 f"Non-loopback target {config.base_url} requires --allow-authorized-remote-target "
                 "flag. Only loopback targets (127.0.0.1, localhost) are allowed by default."
             )
-        
+
         http_config = HTTPTargetConfig(
             base_url=config.base_url,
             timeout=config.timeout,
@@ -51,7 +51,7 @@ def create_target(
         if scenario is not None:
             adapter.reset(scenario)
         return adapter
-    
+
     raise ValueError(f"Unknown target mode: {config.mode}")
 
 

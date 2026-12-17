@@ -16,9 +16,9 @@ import pytest
 def test_dqn_smoke_train_save_load_evaluate() -> None:
     """Test DQN construction, training, saving, loading, and evaluation."""
     from stable_baselines3 import DQN
+
     from smart_api_mutator.environment import APIFuzzerEnv
     from smart_api_mutator.evaluate import evaluate_policy
-    from smart_api_mutator.scenarios import Difficulty
 
     with tempfile.TemporaryDirectory() as tmpdir:
         model_path = Path(tmpdir) / "smoke_dqn"
@@ -70,9 +70,9 @@ def test_dqn_smoke_train_save_load_evaluate() -> None:
 def test_ppo_smoke_train_save_load_evaluate() -> None:
     """Test PPO (without action masking) construction, training, saving, loading, and evaluation."""
     from stable_baselines3 import PPO
+
     from smart_api_mutator.environment import APIFuzzerEnv
     from smart_api_mutator.evaluate import evaluate_policy
-    from smart_api_mutator.scenarios import Difficulty
 
     with tempfile.TemporaryDirectory() as tmpdir:
         model_path = Path(tmpdir) / "smoke_ppo"
@@ -125,9 +125,9 @@ def test_maskable_ppo_smoke_train_save_load_evaluate() -> None:
     """Test MaskablePPO (with action masking) construction, training, saving, loading, and evaluation."""
     pytest.importorskip("sb3_contrib")
     from sb3_contrib import MaskablePPO
+
     from smart_api_mutator.environment import APIFuzzerEnv
     from smart_api_mutator.evaluate import evaluate_policy
-    from smart_api_mutator.scenarios import Difficulty
 
     with tempfile.TemporaryDirectory() as tmpdir:
         model_path = Path(tmpdir) / "smoke_maskable_ppo"
@@ -179,8 +179,8 @@ def test_maskable_ppo_smoke_train_save_load_evaluate() -> None:
 def test_model_save_load_preserves_behavior() -> None:
     """Test that saved and loaded models produce identical predictions."""
     from stable_baselines3 import DQN
+
     from smart_api_mutator.environment import APIFuzzerEnv
-    import numpy as np
 
     with tempfile.TemporaryDirectory() as tmpdir:
         model_path = Path(tmpdir) / "behavior_test"

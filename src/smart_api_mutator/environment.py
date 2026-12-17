@@ -15,7 +15,6 @@ from .scenarios import Difficulty, Scenario, ScenarioSampler, default_scenarios
 from .scoring import RewardScorer
 from .target import SimulatedTarget, TargetAdapter, TargetResult
 
-
 Observation = np.ndarray
 
 
@@ -240,6 +239,9 @@ class APIFuzzerEnv(gym.Env[Observation, int]):
             "response_signature": (
                 self.last_target.behavior_signature if self.last_target else None
             ),
+            "waf_bypassed": self.last_target.waf_bypassed if self.last_target else False,
+            "objective_verified": self.last_target.objective_verified if self.last_target else False,
+            "verification_reason": self.last_target.verification_reason if self.last_target else "",
         }
 
     @staticmethod

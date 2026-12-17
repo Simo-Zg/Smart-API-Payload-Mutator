@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import Protocol, Sequence
+from typing import Protocol
 
 from .mutations import MutationAction, MutationResult
 from .scenarios import Scenario
@@ -21,6 +22,9 @@ class TargetResult:
     progress: float
     infrastructure_error: bool = False
     trace_id: str | None = None
+    waf_bypassed: bool = False
+    objective_verified: bool = False
+    verification_reason: str = ""
 
 
 class TargetAdapter(Protocol):
@@ -90,14 +94,23 @@ class SimulatedTarget:
         signature = sha256(signature_material.encode("utf-8")).hexdigest()[:16]
         response_length = 32 + min(len(mutation.payload), 256) + status_code % 100
 
+        # For simulated target, verified_success is the ground truth
+        verified_success = success
+        waf_bypassed = success
+        objective_verified = success
+        verification_reason = "simulated_verified_success" if success else "simulated_failure"
+
         return TargetResult(
             status_code=status_code,
             response_length=response_length,
             behavior_signature=signature,
             gateway_blocked=blocked,
             gateway_score=gateway_score,
-            verified_success=success,
+            verified_success=verified_success,
             progress=visible_progress,
+            waf_bypassed=waf_bypassed,
+            objective_verified=objective_verified,
+            verification_reason=verification_reason,
         )
 
     @staticmethod
@@ -120,4 +133,3 @@ class SimulatedTarget:
         with_last = cls._matched_prefix_length(history, required)
         without_last = cls._matched_prefix_length(history[:-1], required)
         return with_last > without_last
-

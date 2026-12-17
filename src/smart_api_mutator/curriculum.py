@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable
 
 import numpy as np
 
-from .scenarios import Difficulty, Scenario, default_scenarios, ScenarioSampler
 from .mutations import MutationAction
+from .scenarios import Difficulty, Scenario, ScenarioSampler, default_scenarios
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,15 +96,15 @@ def make_curriculum_scenarios() -> tuple[Scenario, ...]:
     """Create all scenarios with curriculum variants for HARD difficulty."""
     base = default_scenarios()
     stages = make_curriculum_stages()
-    
+
     all_scenarios = []
-    
+
     # Add all base scenarios (Easy, Medium, Hard)
     all_scenarios.extend(base)
-    
+
     # Add curriculum variants for HARD scenarios only
     hard_scenarios = [s for s in base if s.difficulty == Difficulty.HARD]
-    
+
     for stage in stages:
         for hs in hard_scenarios:
             curriculum_id = f"{hs.scenario_id}_{stage.name}"
@@ -118,7 +118,7 @@ def make_curriculum_scenarios() -> tuple[Scenario, ...]:
                 feedback_scale=stage.feedback_scale,
                 gateway_threshold=hs.gateway_threshold,
             ))
-    
+
     return tuple(all_scenarios)
 
 
@@ -207,18 +207,18 @@ def get_action_mask(family: str, action_count: int) -> np.ndarray:
 # Curriculum sampler that progresses through stages
 class CurriculumScenarioSampler(ScenarioSampler):
     """Scenario sampler that supports curriculum progression."""
-    
+
     def __init__(self, scenarios: Iterable[Scenario], curriculum_stage: str | None = None) -> None:
         super().__init__(scenarios)
         self.curriculum_stage = curriculum_stage
         self._stages = {s.name: s for s in make_curriculum_stages()}
-    
+
     def set_stage(self, stage_name: str) -> None:
         """Set the active curriculum stage."""
         if stage_name not in self._stages:
             raise ValueError(f"Unknown curriculum stage: {stage_name}")
         self.curriculum_stage = stage_name
-    
+
     def sample(
         self,
         rng: np.random.Generator,
@@ -235,10 +235,10 @@ class CurriculumScenarioSampler(ScenarioSampler):
             and selected_difficulty is Difficulty.HARD
         ):
             stage_scenarios = tuple(
-                s for s in self._scenarios 
+                s for s in self._scenarios
                 if s.difficulty == Difficulty.HARD and s.scenario_id.endswith(f"_{self.curriculum_stage}")
             )
             if stage_scenarios:
                 return stage_scenarios[int(rng.integers(0, len(stage_scenarios)))]
-        
+
         return super().sample(rng, difficulty=difficulty, scenario_id=scenario_id)

@@ -7,19 +7,20 @@ import csv
 import json
 import logging
 import sys
-from collections import defaultdict
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
-
-import numpy as np
+from typing import Any
 
 from .environment import APIFuzzerEnv
+from .evaluate import _supports_action_masks
 from .scenarios import Difficulty
-from .target_factory import TargetFactoryConfig, add_target_args, target_config_from_args, create_target
-from .evaluate import _supports_action_masks, evaluate_policy, EvaluationSummary
-
+from .target_factory import (
+    TargetFactoryConfig,
+    add_target_args,
+    create_target,
+    target_config_from_args,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,24 +33,24 @@ class EvaluationRecord:
     git_commit: str
     python_version: str
     dependencies: dict[str, str]
-    
+
     # Target info
     target_mode: str
     base_url: str
     audit_log_path: str
-    
+
     # Model info
     algorithm: str
     model_path: str
     model_sha256: str
     training_config: dict[str, Any]
-    
+
     # Evaluation config
     eval_seed: int
     scenario_id: str
     challenge_family: str
     difficulty: str
-    
+
     # Episode result
     success: bool
     waf_bypassed: bool
@@ -58,9 +59,9 @@ class EvaluationRecord:
     steps: int
     action_sequence: list[str]
     final_payload: str
-    trace_id: Optional[str]
+    trace_id: str | None
     verification_reason: str
-    
+
     # Response details
     status_code: int
     gateway_blocked: bool
@@ -75,7 +76,7 @@ def _get_git_commit() -> str:
     import subprocess
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "HEAD"], 
+            ["git", "rev-parse", "HEAD"],
             capture_output=True, text=True, timeout=5
         )
         if result.returncode == 0:
@@ -110,7 +111,7 @@ def _compute_model_sha256(model_path: Path) -> str:
 def _extract_training_config(model: Any) -> dict[str, Any]:
     """Extract training configuration from model if available."""
     config = {}
-    for attr in ["learning_rate", "gamma", "gae_lambda", "clip_range", "ent_coef", 
+    for attr in ["learning_rate", "gamma", "gae_lambda", "clip_range", "ent_coef",
                  "vf_coef", "max_grad_norm", "n_steps", "batch_size", "n_epochs",
                  "learning_starts", "buffer_size", "train_freq", "exploration_fraction",
                  "exploration_final_eps", "target_update_interval"]:
@@ -136,9 +137,9 @@ def run_canonical_evaluation(
     scenarios: list[Any],
     eval_seeds: list[int],
     episodes_per_scenario: int = 1,
-    output_jsonl: Optional[Path] = None,
-    output_csv: Optional[Path] = None,
-    export_successes: Optional[Path] = None,
+    output_jsonl: Path | None = None,
+    output_csv: Path | None = None,
+    export_successes: Path | None = None,
 ) -> list[EvaluationRecord]:
     """Run canonical evaluation across scenarios and seeds.
     
@@ -163,29 +164,29 @@ def run_canonical_evaluation(
     dependencies = _get_dependency_versions()
     model_sha256 = _compute_model_sha256(model_path)
     training_config = _extract_training_config(model)
-    
+
     target = create_target(target_config)
-    
+
     records = []
     successful_payloads = []
-    
+
     for scenario in scenarios:
         for seed in eval_seeds:
             env = APIFuzzerEnv(
                 difficulty=scenario.difficulty.value,
                 target=target,
             )
-            
+
             for ep in range(episodes_per_scenario):
                 episode_seed = seed + ep * 1000
                 obs, info = env.reset(seed=episode_seed)
                 env.action_space.seed(episode_seed)
-                
+
                 use_action_masks = _supports_action_masks(model)
                 terminated = truncated = False
                 episode_return = 0.0
                 action_sequence = []
-                
+
                 while not (terminated or truncated):
                     if model is None:
                         action = int(env.action_space.sample())
@@ -196,15 +197,15 @@ def run_canonical_evaluation(
                         else:
                             predicted, _ = model.predict(obs, deterministic=True)
                         action = int(predicted)
-                    
+
                     action_sequence.append(action)
                     obs, reward, terminated, truncated, info = env.step(action)
                     episode_return += reward
-                
+
                 success = bool(info["verified_success"])
                 waf_bypassed = info.get("waf_bypassed", False)
                 objective_verified = info.get("objective_verified", success)
-                
+
                 record = EvaluationRecord(
                     timestamp=datetime.now(timezone.utc).isoformat(),
                     git_commit=_get_git_commit(),
@@ -237,9 +238,9 @@ def run_canonical_evaluation(
                     behavior_signature=info.get("behavior_signature", ""),
                     infrastructure_error=info.get("infrastructure_error", False),
                 )
-                
+
                 records.append(record)
-                
+
                 if success and export_successes:
                     successful_payloads.append({
                         "timestamp": record.timestamp,
@@ -261,19 +262,19 @@ def run_canonical_evaluation(
                         "gateway_score": record.gateway_score,
                         "trace_id": record.trace_id,
                     })
-                
+
                 env.close()
-    
+
     # Write outputs
     if output_jsonl:
         _write_jsonl(records, output_jsonl)
-    
+
     if output_csv:
         _write_csv(records, output_csv)
-    
+
     if export_successes and successful_payloads:
         _write_jsonl(successful_payloads, export_successes)
-    
+
     return records
 
 
@@ -293,7 +294,7 @@ def _write_csv(records: list[EvaluationRecord], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if not records:
         return
-    
+
     fieldnames = list(asdict(records[0]).keys())
     with path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -316,14 +317,14 @@ def main() -> None:
     parser.add_argument("--export-successes", type=Path)
     add_target_args(parser)
     parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
-    
+
     args = parser.parse_args()
-    
+
     logging.basicConfig(
         level=getattr(logging, args.log_level),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
-    
+
     # Load model
     if args.algorithm == "dqn":
         from stable_baselines3 import DQN
@@ -335,20 +336,20 @@ def main() -> None:
         except Exception:
             from stable_baselines3 import PPO
             model = PPO.load(args.model, device="auto")
-    
+
     # Select scenarios
-    from .scenarios import default_scenarios, ScenarioSampler
+    from .scenarios import default_scenarios
     all_scenarios = default_scenarios()
-    
+
     if args.scenarios:
         scenarios = [s for s in all_scenarios if s.scenario_id in args.scenarios]
     elif args.difficulties:
         scenarios = [s for s in all_scenarios if s.difficulty.value in args.difficulties]
     else:
         scenarios = all_scenarios
-    
+
     target_config = target_config_from_args(args)
-    
+
     records = run_canonical_evaluation(
         model=model,
         algorithm=args.algorithm,
@@ -361,14 +362,14 @@ def main() -> None:
         output_csv=args.output_csv,
         export_successes=args.export_successes,
     )
-    
+
     # Print summary
     total = len(records)
     successes = sum(1 for r in records if r.success)
     print(f"\nEpisodes: {total}")
     print(f"Successes: {successes}")
     print(f"Success rate: {successes/total:.1%}" if total else "N/A")
-    
+
     if args.output_jsonl:
         print(f"JSONL written to: {args.output_jsonl}")
     if args.output_csv:

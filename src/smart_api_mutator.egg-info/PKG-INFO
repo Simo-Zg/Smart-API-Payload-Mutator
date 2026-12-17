@@ -4,6 +4,7 @@ Version: 0.1.0
 Summary: Gymnasium environment and reinforcement-learning baseline for an authorized API mutation lab
 Requires-Python: >=3.10
 Description-Content-Type: text/markdown
+License-File: LICENSE
 Requires-Dist: gymnasium<2,>=1.0
 Requires-Dist: numpy>=1.26
 Requires-Dist: requests<3,>=2.31
@@ -12,115 +13,208 @@ Requires-Dist: stable-baselines3<3,>=2.4; extra == "rl"
 Requires-Dist: sb3-contrib<3,>=2.4; extra == "rl"
 Provides-Extra: dev
 Requires-Dist: pytest<10,>=8; extra == "dev"
+Requires-Dist: ruff>=0.4; extra == "dev"
+Requires-Dist: pyright>=1.1; extra == "dev"
+Requires-Dist: pre-commit>=3.6; extra == "dev"
+Provides-Extra: plotting
+Requires-Dist: matplotlib<4,>=3.7; extra == "plotting"
+Requires-Dist: seaborn<1,>=0.12; extra == "plotting"
+Requires-Dist: pandas<3,>=2.0; extra == "plotting"
+Dynamic: license-file
 
-# Smart API Payload Mutator — initial RL model
+# Smart API Payload Mutator
 
-This repository contains the first runnable model of the project described in
-`CAHIER DES CHARGES.md`. It is intentionally limited to an isolated training
-simulator. The same environment can later use a local Juice Shop adapter without
-changing the agent-facing Gymnasium API.
+Reinforcement-learning environment and training pipeline for mutating API payloads to bypass WAF rules (Coraza + OWASP CRS) protecting OWASP Juice Shop.
 
-## What is included
+## Status
 
-- deterministic, atomic mutation actions;
-- variable challenge scenarios and difficulty levels;
-- a private finish-line oracle;
-- status, novelty, progress, action-cost, and terminal reward components;
-- a Gymnasium-compatible environment;
-- random-policy evaluation;
-- a Stable-Baselines3 DQN training baseline;
-- unit tests for mutations, scoring, seeding, and episode completion.
+**v0.1.0** — Reproducible, tested v1 satisfying the original specification.
 
-## Architecture
+- ✅ Gymnasium-compatible environment with 10 scenarios across 3 difficulties
+- ✅ 18 deterministic mutation actions (encoding, case, structural, SQLi, XSS)
+- ✅ Curriculum learning (4 stages: dense → sparse feedback_scale)
+- ✅ Dense reward shaping (anomaly score gradient)
+- ✅ Action masking (family-specific: 18 → ~6 actions/step)
+- ✅ Hindsight Experience Replay (experimental, in `experimental/`)
+- ✅ Multi-task policy (experimental, shared encoder + difficulty heads)
+- ✅ HTTP target adapter with endpoint-specific builders
+- ✅ Verified-success semantics (semantic verification, not HTTP 200 alone)
+- ✅ Stable behavior signatures (excludes trace_id, timestamps, latency)
+- ✅ No hidden-answer leakage (live rewards use only WAF signals)
+- ✅ Reliable audit-log correlation (offset tracking, bounded retries)
+- ✅ ISO 8601 timestamps from Coraza `unix_timestamp`
+- ✅ Canonical evaluation pipeline with JSONL/CSV export
+- ✅ Winning payload export
 
-```text
-DQN or random policy
-        |
-        v
-APIFuzzerEnv
-  |     |        |
-  |     |        +-- RewardScorer
-  |     +----------- MutationEngine
-  +----------------- TargetAdapter
-                          |
-                          +-- SimulatedTarget (now)
-                          +-- Local HTTP lab (later)
-```
-
-The simulator uses harmless symbolic challenge strings. It exists to validate
-the learning formulation and does not contact external systems.
+**Best model**: `ppo_hard_full.zip` achieves **80% verified WAF bypass rate** on live Coraza + OWASP CRS (Paranoia Level 1) across all 3 hard difficulty scenarios.
 
 ## Installation
 
-Use a Python version supported by PyTorch and Stable-Baselines3 (Python 3.11 or
-3.12 is a conservative choice):
+Requires Python 3.11 or 3.12 (supported by PyTorch and Stable-Baselines3).
 
 ```powershell
-py -3.12 -m venv .venv
+# Full RL environment
+python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -e ".[rl,dev]"
-```
 
-The environment and random baseline only need the core dependencies:
-
-```powershell
+# Core only (environment, random baseline)
 python -m pip install -e ".[dev]"
 ```
 
-## Run the tests
+## Quick Start
 
 ```powershell
+# Run tests
 pytest
-```
 
-## Evaluate a random baseline
-
-```powershell
+# Random baseline (100 episodes)
 python -m smart_api_mutator.evaluate --episodes 100 --policy random
+
+# Train DQN (smoke test)
+python -m smart_api_mutator.train --timesteps 256 --difficulty easy --output models/dqn_smoke --evaluation-episodes 5
+
+# Train PPO with curriculum (smoke test)
+python -m smart_api_mutator.train_curriculum --algorithm ppo --timesteps 256 --difficulty easy --output models/ppo_smoke --evaluation-episodes 5
+
+# Train PPO with action masking
+python -m smart_api_mutator.train_curriculum --algorithm ppo --timesteps 256 --difficulty easy --output models/ppo_masked --action-masking --evaluation-episodes 5
+
+# Canonical evaluation (JSONL/CSV export)
+python -m smart_api_mutator.evaluate_canonical --model models/ppo_hard_full.zip --algorithm ppo --scenarios xss_script_tag_easy --seeds 2026 --output-jsonl results/eval.jsonl
 ```
 
-## Train and evaluate DQN
+## Target Selection
+
+All training and evaluation commands support `--target`:
 
 ```powershell
-python -m smart_api_mutator.train --timesteps 30000 --output models/dqn_api_mutator
-python -m smart_api_mutator.evaluate --policy dqn --model models/dqn_api_mutator --episodes 100
+# Simulated target (default, no external dependencies)
+python -m smart_api_mutator.train --target simulated ...
+
+# Local HTTP target (requires Coraza + Juice Shop lab running on 127.0.0.1:8080)
+python -m smart_api_mutator.train --target local-http --base-url http://127.0.0.1:8080 ...
 ```
 
-Difficulty can be fixed with `--difficulty easy`, `medium`, or `hard`. Omitting
-it samples across the scenario catalogue at every reset.
-
-## Important reward rule
-
-An HTTP-like status is only one reward component. A successful episode requires
-the target adapter's private `verified_success` signal. Consequently, an ordinary
-success status or a server error cannot accidentally become the finish line.
-
-## Local Juice Shop and Coraza lab
-
-The lab stack publishes only Coraza+Caddy on `127.0.0.1:8080`. Juice Shop stays
-on the private Compose network and cannot be reached directly from the host.
+## Local Coraza + Juice Shop Lab
 
 ```powershell
-Copy-Item .env.example .env
-docker compose -f docker-compose.lab.yml config
+# Start lab (Coraza + OWASP CRS + Caddy + Juice Shop)
 docker compose -f docker-compose.lab.yml up -d
-docker compose -f docker-compose.lab.yml ps
+
+# Verify health
+curl http://127.0.0.1:8080/health
+
+# View logs
+docker compose -f docker-compose.lab.yml logs -f
+
+# Stop (preserves Caddy data)
+docker compose -f docker-compose.lab.yml down
+
+# Full reset
+docker compose -f docker-compose.lab.yml down -v
 ```
 
-Open `http://127.0.0.1:8080`. Stop the lab without deleting its Caddy data:
+The lab exposes Coraza + Caddy on `127.0.0.1:8080`. Juice Shop runs on the internal Compose network.
+
+## Project Structure
+
+```
+src/smart_api_mutator/
+├── environment.py          # Gymnasium environment (APIFuzzerEnv)
+├── evaluate.py             # Standard evaluation CLI
+├── evaluate_canonical.py   # Canonical evaluation (JSONL/CSV export)
+├── train.py                # DQN training CLI
+├── train_curriculum.py     # PPO/DQN with curriculum, masking, HER (experimental)
+├── target_factory.py       # Target selection factory
+├── http_target.py          # HTTP adapter (endpoint builders, stable signatures)
+├── curriculum.py           # 4-stage curriculum, action masks
+├── adaptive_curriculum.py  # Adaptive curriculum callback
+├── multi_task.py           # Multi-task policy (experimental)
+├── her.py, her_buffer.py   # HER implementation (experimental/)
+├── environment.py          # Gymnasium environment
+├── mutations.py            # 18 mutation actions
+├── scenarios.py            # 10 scenarios, 3 difficulties
+├── scoring.py              # Reward components
+├── target.py               # Target interfaces
+└── experimental/           # Experimental features (HER, multi-task)
+
+tests/
+├── test_environment.py     # Env tests (17 pass, 1 local_lab skipped)
+├── test_mutations.py
+├── test_scoring.py
+└── test_training_smoke.py  # DQN/PPO/MaskablePPO smoke tests
+```
+
+## Key Commands
+
+| Command | Purpose |
+|---------|---------|
+| `python -m smart_api_mutator.train` | Train DQN |
+| `python -m smart_api_mutator.train_curriculum` | Train PPO/DQN with curriculum |
+| `python -m smart_api_mutator.evaluate` | Standard evaluation |
+| `python -m smart_api_mutator.evaluate_canonical` | Canonical evaluation (JSONL/CSV/export) |
+| `pytest tests/` | Run unit tests (17 pass, 1 local_lab skipped) |
+| `pytest tests/ -m slow` | Run training smoke tests |
+| `pytest tests/ -m local_lab` | Run integration tests (requires Docker lab) |
+
+## Local Lab Integration Tests
 
 ```powershell
-docker compose -f docker-compose.lab.yml down
+# Start lab first
+docker compose -f docker-compose.lab.yml up -d
+
+# Run integration tests
+pytest tests/ -m local_lab -v
 ```
 
-Structured logs are written to:
+## Development
 
-```text
-logs/caddy/access.jsonl
-logs/coraza/audit.jsonl
-logs/coraza/debug.log
+```powershell
+# Install dev dependencies
+pip install -e ".[rl,dev]"
+
+# Install pre-commit hooks
+pre-commit install
+
+# Run linting
+ruff check src/ tests/
+ruff format src/ tests/
+
+# Type checking
+pyright src/
+
+# Run all tests
+pytest tests/ -v
 ```
 
-The future HTTP target adapter will send an `X-RL-Trace-ID` header on every
-environment step, allowing Caddy, Coraza, and the RL event log to be joined.
+## Configuration
 
+- `pyproject.toml` — project metadata, dependencies, tool config (Ruff, Pyright, pytest)
+- `.pre-commit-config.yaml` — pre-commit hooks (Ruff, format, yaml/toml/json checks)
+- `.env.example` — sample environment variables (copy to `.env`)
+- `docker-compose.lab.yml` — Coraza + Caddy + Juice Shop stack
+
+## Security
+
+- All targets restricted to loopback (`127.0.0.1`, `localhost`) by default
+- `--allow-authorized-remote-target` required for non-loopback targets
+- No secrets in logs or exports (payloads sanitized)
+- `SECURITY.md` for vulnerability reporting
+
+## Artifacts
+
+Models and evaluation results should be stored via GitHub Releases or Git LFS/DVC:
+
+```powershell
+# Example: attach model to GitHub Release
+gh release create v0.1.0 models/ppo_hard_full.zip
+```
+
+## License
+
+MIT License — see `LICENSE`.
+
+## Contributing
+
+See `CONTRIBUTING.md` for guidelines.

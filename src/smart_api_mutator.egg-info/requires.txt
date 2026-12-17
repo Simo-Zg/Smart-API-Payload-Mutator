@@ -4,6 +4,14 @@ requests<3,>=2.31
 
 [dev]
 pytest<10,>=8
+ruff>=0.4
+pyright>=1.1
+pre-commit>=3.6
+
+[plotting]
+matplotlib<4,>=3.7
+seaborn<1,>=0.12
+pandas<3,>=2.0
 
 [rl]
 stable-baselines3<3,>=2.4

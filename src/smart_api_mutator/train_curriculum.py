@@ -8,25 +8,27 @@ from typing import Any
 
 import gymnasium as gym
 import numpy as np
-from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv
 
+from .adaptive_curriculum import AdaptiveCurriculumCallback, AdaptiveCurriculumConfig
+from .config import ExperimentConfig, add_config_args, apply_cli_overrides, load_config_from_yaml, save_config_to_yaml
 from .curriculum import (
     FAMILY_ACTION_MASKS,
     CurriculumScenarioSampler,
-    CurriculumStage,
     get_action_mask,
     make_curriculum_scenarios,
     make_curriculum_stages,
 )
 from .environment import APIFuzzerEnv
 from .evaluate import evaluate_policy
-from .scenarios import Difficulty
 from .multi_task import MultiTaskConfig, make_multi_task_policy
-from .adaptive_curriculum import AdaptiveCurriculumCallback, AdaptiveCurriculumConfig
-from .mutations import MutationAction
-from .target_factory import TargetFactoryConfig, add_target_args, target_config_from_args, create_target
+from .scenarios import Difficulty
+from .target_factory import (
+    add_target_args,
+    create_target,
+    target_config_from_args,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -180,18 +182,18 @@ def parse_args() -> argparse.Namespace:
         default=0.02,
         help="Scale factor for anomaly score reward (per point)",
     )
-    add_target_args(parser)
+    add_config_args(parser)
     return parser.parse_args()
 
 
 class ActionMaskingWrapper(gym.Wrapper):
     """Gymnasium wrapper that provides action masks per challenge family."""
-    
+
     def __init__(self, env: gym.Env, family_masks: dict[str, list[bool]]):
         super().__init__(env)
         self.family_masks = family_masks
         self._current_mask = np.ones(env.action_space.n, dtype=bool)
-    
+
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
         # Ensure obs is numpy array
@@ -201,7 +203,7 @@ class ActionMaskingWrapper(gym.Wrapper):
         family = info.get("challenge_family", "xss")
         self._current_mask = get_action_mask(family, self.action_space.n)
         return obs, info
-    
+
     def step(self, action):
         obs, reward, terminated, truncated, info = self.env.step(action)
         # Ensure obs is numpy array
@@ -210,20 +212,20 @@ class ActionMaskingWrapper(gym.Wrapper):
         family = info.get("challenge_family", "xss")
         self._current_mask = get_action_mask(family, self.action_space.n)
         return obs, reward, terminated, truncated, info
-    
+
     def action_masks(self) -> np.ndarray:
         return self._current_mask
 
 
 class HERReplayBufferWrapper:
     """Simple HER implementation: relabel failed episodes with achieved subgoals."""
-    
+
     def __init__(self, env, her_ratio: float = 0.3):
         self.env = env
         self.her_ratio = her_ratio
         self.episode_buffer: list[dict] = []
         self.her_buffer: list[dict] = []
-    
+
     def add_transition(self, obs, action, reward, next_obs, done, info):
         """Store transition in episode buffer."""
         transition = {
@@ -236,20 +238,20 @@ class HERReplayBufferWrapper:
             "action_history": list(info.get("action_history", [])),
         }
         self.episode_buffer.append(transition)
-        
+
         if done:
             self._process_episode()
             self.episode_buffer.clear()
-    
+
     def _process_episode(self):
         """Apply HER: relabel failed transitions with achieved subgoals."""
         if not self.episode_buffer:
             return
-        
+
         # Check if episode achieved any subgoals (progress > 0)
         achieved_progress = [t["info"].get("progress", 0) for t in self.episode_buffer]
         max_progress = max(achieved_progress) if achieved_progress else 0
-        
+
         if max_progress > 0:
             # Episode made some progress - relabel earlier transitions
             for i, t in enumerate(self.episode_buffer):
@@ -259,7 +261,7 @@ class HERReplayBufferWrapper:
                     her_transition["reward"] = t["reward"] + 2.0  # Bonus for subgoal achievement
                     her_transition["her"] = True
                     self.her_buffer.append(her_transition)
-    
+
     def sample_her_batch(self, batch_size: int) -> list[dict]:
         """Sample HER transitions for training."""
         if not self.her_buffer:
@@ -270,52 +272,52 @@ class HERReplayBufferWrapper:
 
 class DenseRewardWrapper(gym.Wrapper):
     """Wrapper that adds WAF anomaly score as dense reward component."""
-    
+
     def __init__(self, env: gym.Env, scale: float = 0.02):
         super().__init__(env)
         self.scale = scale
         self.last_anomaly_score = 0
-    
+
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
         if not isinstance(obs, np.ndarray):
             obs = np.asarray(obs, dtype=np.float32)
         return obs, info
-    
+
     def step(self, action):
         obs, reward, terminated, truncated, info = self.env.step(action)
         if not isinstance(obs, np.ndarray):
             obs = np.asarray(obs, dtype=np.float32)
-        
+
         # Extract anomaly score from info (gateway_score)
         anomaly_score = info.get("gateway_score", 0)
-        
+
         # Dense reward: negative anomaly score scaled
         # Lower anomaly score = better (closer to bypass)
         if anomaly_score > 0:
             dense_reward = -anomaly_score * self.scale
         else:
             dense_reward = 0.1 * self.scale  # Small bonus for no anomaly
-        
+
         # Bonus for progress
         progress = info.get("progress", 0)
         if progress > 0:
             dense_reward += progress * 0.5
-        
+
         # Combine with original reward
         reward += dense_reward
-        
+
         # Store for logging
         info["dense_reward"] = dense_reward
         info["anomaly_score"] = anomaly_score
-        
+
         return obs, reward, terminated, truncated, info
 
 
 def create_env(args: argparse.Namespace) -> gym.Env:
     """Create the Gymnasium environment with all wrappers."""
     scenarios = make_curriculum_scenarios() if args.curriculum else None
-    
+
     sampler = None
     if scenarios is not None:
         initial_stage = args.curriculum_stage or make_curriculum_stages()[0].name
@@ -329,14 +331,14 @@ def create_env(args: argparse.Namespace) -> gym.Env:
     target = create_target(target_config)
 
     env = APIFuzzerEnv(difficulty=args.difficulty, sampler=sampler, target=target)
-    
+
     # Apply wrappers in order
     if args.action_masking and args.algorithm == "ppo":
         env = ActionMaskingWrapper(env, FAMILY_ACTION_MASKS)
-    
+
     if args.dense_reward:
         env = DenseRewardWrapper(env, scale=args.anomaly_reward_scale)
-    
+
     return env
 
 
@@ -351,14 +353,14 @@ def train_ppo(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
             ) from error
     else:
         from stable_baselines3 import PPO
-    
+
     # Wrap for SB3
     env = Monitor(env)
     env = DummyVecEnv([lambda: env])
-    
+
     # Create callbacks
     callbacks = []
-    
+
     # Create adaptive curriculum callback if enabled
     if args.adaptive_curriculum and args.difficulty == "hard":
         adaptive_config = AdaptiveCurriculumConfig(
@@ -370,14 +372,14 @@ def train_ppo(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
             config=adaptive_config,
             verbose=verbose,
         ))
-    
+
     # Combine callbacks
     from stable_baselines3.common.callbacks import CallbackList
     callback = CallbackList(callbacks) if callbacks else None
-    
+
     # Prepare policy kwargs
     policy_kwargs = {"net_arch": [256, 256]}
-    
+
     # Determine policy class
     if args.multi_task:
         policy_class = make_multi_task_policy(MultiTaskConfig(
@@ -386,7 +388,7 @@ def train_ppo(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
                 ))
     else:
         policy_class = "MlpPolicy"
-    
+
     model = PPO(
             policy_class,
             env,
@@ -404,7 +406,7 @@ def train_ppo(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
             seed=args.seed,
             verbose=verbose,
         )
-    
+
     model.learn(total_timesteps=args.timesteps, progress_bar=False, callback=callback)
     return model
 
@@ -413,15 +415,15 @@ def train_dqn(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
     """Train DQN model."""
     from stable_baselines3 import DQN
     from stable_baselines3.common.callbacks import CallbackList
-    
+
     env = Monitor(env)
-    
+
     # Create callbacks
     callbacks = []
-    
+
     # Combine callbacks
     callback = CallbackList(callbacks) if callbacks else None
-    
+
     model = DQN(
         "MlpPolicy",
         env,
@@ -445,7 +447,31 @@ def train_dqn(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
 
 def main() -> None:
     args = parse_args()
-    
+
+    # Load config from YAML if provided
+    if args.config:
+        config = load_config_from_yaml(args.config)
+        config = apply_cli_overrides(config, args)
+        # Apply config to args
+        for field_name in vars(config):
+            if hasattr(args, field_name):
+                setattr(args, field_name, getattr(config, field_name))
+        # Also update target config
+        args.target = config.target_mode
+        args.base_url = config.base_url
+        args.request_timeout = config.request_timeout
+        args.audit_log_path = config.audit_log_path
+        args.allow_authorized_remote_target = config.allow_authorized_remote_target
+    else:
+        # Create config from CLI args
+        config = ExperimentConfig()
+        # Ensure target is set from config
+        args.target = config.target_mode
+        args.base_url = config.base_url
+        args.request_timeout = config.request_timeout
+        args.audit_log_path = config.audit_log_path
+        args.allow_authorized_remote_target = config.allow_authorized_remote_target
+
     try:
         from stable_baselines3 import DQN, PPO
         from stable_baselines3.common.env_checker import check_env
@@ -453,22 +479,30 @@ def main() -> None:
         raise SystemExit(
             "Stable-Baselines3 is required: pip install -e '.[rl]'"
         ) from error
-    
+
     # Build environment
     raw_env = create_env(args)
     check_env(raw_env, warn=True)
-    
+
+    # Save resolved config if requested
+    if args.save_config:
+        config = ExperimentConfig()
+        for field_name in vars(args):
+            if hasattr(config, field_name):
+                setattr(config, field_name, getattr(args, field_name))
+        save_config_to_yaml(config, args.save_config)
+
     # Train
     if args.algorithm == "dqn":
         model = train_dqn(raw_env, args, int(args.verbose))
     else:
         model = train_ppo(raw_env, args, int(args.verbose))
-    
+
     # Save
     args.output.parent.mkdir(parents=True, exist_ok=True)
     model.save(args.output)
     raw_env.close()
-    
+
     # Evaluate with target config
     target_config = target_config_from_args(args)
     summary = evaluate_policy(

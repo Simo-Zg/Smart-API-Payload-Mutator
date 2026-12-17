@@ -146,13 +146,12 @@ def test_local_lab_health_and_correlation() -> None:
     try:
         sock = socket.create_connection(("127.0.0.1", 8080), timeout=2)
         sock.close()
-    except (ConnectionRefusedError, socket.timeout):
+    except (TimeoutError, ConnectionRefusedError):
         pytest.skip("Local lab not reachable on 127.0.0.1:8080")
 
-    from smart_api_mutator.environment import APIFuzzerEnv
     from smart_api_mutator.http_target import HTTPTargetAdapter, HTTPTargetConfig
+    from smart_api_mutator.mutations import MutationAction, MutationEngine
     from smart_api_mutator.scenarios import ScenarioSampler, default_scenarios
-    from smart_api_mutator.mutations import MutationEngine, MutationAction
 
     # Test health endpoint reachability
     config = HTTPTargetConfig(base_url="http://127.0.0.1:8080", timeout=5.0)

@@ -8,17 +8,17 @@ import logging
 import re
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Protocol, Sequence
+from typing import Protocol
 
 import requests
 
 from .mutations import MutationAction, MutationResult
 from .scenarios import Scenario
-from .target import TargetAdapter, TargetResult
-
+from .target import TargetResult
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +43,8 @@ class RequestBuilder(Protocol):
         """Build request components.
 
         Returns:
-            Tuple of (endpoint, headers, query_params, json_body, form_data)
-            Exactly one of query_params, json_body, form_data should be non-None.
+            Tuple of (endpoint, headers, query_params, json_body).
+            Exactly one of query_params, json_body should be non-None.
         """
         ...
 
@@ -74,7 +74,9 @@ class XSSSearchBuilder:
     def verify_success(self, response: requests.Response) -> bool:
         if response.status_code != 200:
             return False
-        return True
+        # XSS reflection without execution is NOT verified success
+        # A safe oracle would be needed to confirm execution
+        return False
 
 
 class SQLiLoginBuilder:
@@ -95,6 +97,7 @@ class SQLiLoginBuilder:
             return False
         try:
             data = response.json()
+            # Check for actual authentication token, not just status 200
             return isinstance(data, dict) and data.get("authentication", {}).get("token") is not None
         except Exception:
             return False
@@ -116,7 +119,12 @@ class TraversalFTPBuilder:
     def verify_success(self, response: requests.Response) -> bool:
         if response.status_code != 200:
             return False
-        return len(response.content) > 0
+        # Check for expected marker in traversal response
+        # This is a harmless fixture check, not just non-empty body
+        try:
+            return b"TRAVERSAL_FIXTURE_MARKER" in response.content
+        except Exception:
+            return False
 
 
 _BUILDER_REGISTRY: dict[str, RequestBuilder] = {
@@ -129,15 +137,6 @@ _BUILDER_REGISTRY: dict[str, RequestBuilder] = {
 def get_builder(family: str) -> RequestBuilder:
     """Get the request builder for a challenge family."""
     return _BUILDER_REGISTRY.get(family, XSSSearchBuilder())
-
-
-@dataclass(frozen=True, slots=True)
-class HTTPTargetConfig:
-    base_url: str = "http://127.0.0.1:8080"
-    timeout: float = 10.0
-    audit_log_path: Path = Path("logs/coraza/audit.jsonl")
-    trace_header: str = "X-RL-Trace-ID"
-    verify_success_endpoints: tuple[str, ...] = ("/rest/user/login", "/api/Users")
 
 
 class HTTPTargetAdapter:
@@ -165,8 +164,10 @@ class HTTPTargetAdapter:
         action_history: Sequence[MutationAction],
         scenario: Scenario,
     ) -> TargetResult:
-        request_start = time.time()
-        timestamp_iso = datetime.fromtimestamp(request_start, tz=timezone.utc).isoformat()
+        # Use monotonic clock for latency measurement
+        request_start_monotonic = time.monotonic()
+        request_start_wall = time.time()
+        timestamp_iso = datetime.fromtimestamp(request_start_wall, tz=timezone.utc).isoformat()
         trace_id = f"{timestamp_iso}|{uuid.uuid4().hex[:12]}"
         self._last_trace_id = trace_id
 
@@ -189,6 +190,38 @@ class HTTPTargetAdapter:
                 resp = self._session.get(
                     url, headers=headers, timeout=self.config.timeout
                 )
+        except requests.Timeout as exc:
+            logger.warning("Request timeout: %s", exc)
+            return TargetResult(
+                status_code=0,
+                response_length=0,
+                behavior_signature="infra_error|timeout",
+                gateway_blocked=False,
+                gateway_score=0,
+                verified_success=False,
+                waf_bypassed=False,
+                objective_verified=False,
+                verification_reason="request_timeout",
+                progress=0.0,
+                infrastructure_error=True,
+                trace_id=trace_id,
+            )
+        except requests.ConnectionError as exc:
+            logger.warning("Connection error: %s", exc)
+            return TargetResult(
+                status_code=0,
+                response_length=0,
+                behavior_signature="infra_error|connection_error",
+                gateway_blocked=False,
+                gateway_score=0,
+                verified_success=False,
+                waf_bypassed=False,
+                objective_verified=False,
+                verification_reason="connection_error",
+                progress=0.0,
+                infrastructure_error=True,
+                trace_id=trace_id,
+            )
         except requests.RequestException as exc:
             logger.warning("Request failed: %s", exc)
             return TargetResult(
@@ -198,13 +231,16 @@ class HTTPTargetAdapter:
                 gateway_blocked=False,
                 gateway_score=0,
                 verified_success=False,
+                waf_bypassed=False,
+                objective_verified=False,
+                verification_reason=f"request_exception: {type(exc).__name__}",
                 progress=0.0,
                 infrastructure_error=True,
                 trace_id=trace_id,
             )
 
-        latency_ms = int((time.perf_counter() - request_start) * 1000)
-        audit_entry = self._find_audit_entry(endpoint, mutation.payload, request_start)
+        latency_ms = int((time.monotonic() - request_start_monotonic) * 1000)
+        audit_entry = self._find_audit_entry(endpoint, mutation.payload, request_start_wall)
 
         gateway_blocked = False
         gateway_score = 0
@@ -213,8 +249,25 @@ class HTTPTargetAdapter:
             gateway_blocked, gateway_score = self._parse_audit_block(audit_entry)
 
         verified_success = False
+        waf_bypassed = False
+        verification_reason = ""
+
         if resp.status_code == 200 and not gateway_blocked:
+            waf_bypassed = True
             verified_success = builder.verify_success(resp)
+            if verified_success:
+                verification_reason = f"verified_by_{builder.__class__.__name__}"
+            else:
+                verification_reason = "waf_bypassed_but_objective_not_verified"
+        elif gateway_blocked:
+            waf_bypassed = False
+            verification_reason = "waf_blocked"
+        elif resp.status_code == 0:
+            waf_bypassed = False
+            verification_reason = "infrastructure_error"
+        else:
+            waf_bypassed = False
+            verification_reason = f"http_{resp.status_code}_no_bypass"
 
         behavior_sig = self._compute_stable_signature(
             status=resp.status_code,
@@ -237,8 +290,11 @@ class HTTPTargetAdapter:
             gateway_blocked=gateway_blocked,
             gateway_score=gateway_score,
             verified_success=verified_success,
+            waf_bypassed=waf_bypassed,
+            objective_verified=verified_success,
+            verification_reason=verification_reason,
             progress=progress,
-            infrastructure_error=False,
+            infrastructure_error=resp.status_code == 0,
             trace_id=trace_id,
         )
 
@@ -254,6 +310,7 @@ class HTTPTargetAdapter:
         """Find the Coraza audit entry for this request by URI pattern and time window.
 
         Uses offset tracking to avoid re-scanning the entire file.
+        Uses X-RL-Trace-ID as primary correlation key when available.
         """
         from urllib.parse import quote
 
