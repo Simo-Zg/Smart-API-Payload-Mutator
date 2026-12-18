@@ -18,6 +18,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-depth", type=int, default=13, help="Maximum search depth")
     parser.add_argument("--max-states", type=int, default=50000, help="Maximum states to explore")
     parser.add_argument("--scenario", type=str, help="Specific scenario ID to analyze")
+    parser.add_argument(
+        "--difficulty", choices=["easy", "medium", "hard"], help="Filter scenarios by difficulty"
+    )
+    parser.add_argument(
+        "--family", choices=["xss", "sqli", "traversal"], help="Filter scenarios by family"
+    )
+    parser.add_argument(
+        "--action-masking", action="store_true", default=True, help="Use action masking"
+    )
+    parser.add_argument(
+        "--no-action-masking",
+        dest="action_masking",
+        action="store_false",
+        help="Disable action masking",
+    )
     parser.add_argument("--output", type=Path, help="Output JSONL file path")
     parser.add_argument("--verbose", action="store_true", help="Verbose output")
     return parser.parse_args()
@@ -54,7 +69,13 @@ def main() -> None:
             print(f"  Example sequences: {result.example_sequences}", flush=True)
     else:
         # Analyze all scenarios
-        results = analyze_all_scenarios(max_depth=args.max_depth, max_states=args.max_states)
+        results = analyze_all_scenarios(
+            max_depth=args.max_depth,
+            max_states=args.max_states,
+            use_action_masking=args.action_masking,
+            difficulty_filter=args.difficulty,
+            family_filter=args.family,
+        )
         for r in results:
             print(
                 f"{r.scenario_id}: reachable={r.reachable}, explored={r.states_explored}, "

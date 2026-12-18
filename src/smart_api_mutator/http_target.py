@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from enum import Enum
 from pathlib import Path
 from typing import Protocol
 
@@ -21,6 +22,14 @@ from .scenarios import Scenario
 from .target import TargetResult
 
 logger = logging.getLogger(__name__)
+
+
+class WAFEvidenceState(Enum):
+    """Explicit WAF evidence state for audit correlation."""
+
+    BLOCKED = "blocked"
+    FORWARDED = "forwarded"
+    UNKNOWN = "unknown"
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,29 +240,40 @@ class HTTPTargetAdapter:
         int((time.monotonic() - request_start_monotonic) * 1000)
         audit_entry = self._find_audit_entry(endpoint, mutation.payload, request_start_wall)
 
-        gateway_blocked = False
-        gateway_score = 0
-
+        # Determine WAF evidence state
         if audit_entry:
             gateway_blocked, gateway_score = self._parse_audit_block(audit_entry)
+            waf_evidence = (
+                WAFEvidenceState.BLOCKED if gateway_blocked else WAFEvidenceState.FORWARDED
+            )
+        else:
+            gateway_blocked = False
+            gateway_score = 0
+            waf_evidence = WAFEvidenceState.UNKNOWN
 
         verified_success = False
         waf_bypassed = False
         verification_reason = ""
 
-        if resp.status_code == 200 and not gateway_blocked:
+        # Only trust WAF bypass if we have audit evidence showing FORWARDED
+        # HTTP 200 alone is NOT sufficient evidence of WAF bypass
+        if waf_evidence == WAFEvidenceState.FORWARDED:
             waf_bypassed = True
             verified_success = builder.verify_success(resp)
             if verified_success:
                 verification_reason = f"verified_by_{builder.__class__.__name__}"
             else:
                 verification_reason = "waf_bypassed_but_objective_not_verified"
-        elif gateway_blocked:
+        elif waf_evidence == WAFEvidenceState.BLOCKED:
             waf_bypassed = False
             verification_reason = "waf_blocked"
-        elif resp.status_code == 0:
+        elif waf_evidence == WAFEvidenceState.UNKNOWN:
+            # No audit evidence - cannot determine WAF state
             waf_bypassed = False
-            verification_reason = "infrastructure_error"
+            if resp.status_code == 0:
+                verification_reason = "infrastructure_error"
+            else:
+                verification_reason = f"http_{resp.status_code}_audit_unknown"
         else:
             waf_bypassed = False
             verification_reason = f"http_{resp.status_code}_no_bypass"
@@ -297,7 +317,8 @@ class HTTPTargetAdapter:
         """Find the Coraza audit entry for this request by URI pattern and time window.
 
         Uses offset tracking to avoid re-scanning the entire file.
-        Uses X-RL-Trace-ID as primary correlation key when available.
+        Correlates by URI pattern and time window; X-RL-Trace-ID is sent in requests
+        but not currently used as a primary key in Coraza audit logs.
         """
         from urllib.parse import quote
 

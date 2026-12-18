@@ -24,6 +24,15 @@ Reinforcement-learning environment and training pipeline for mutating API payloa
 
 **Best model**: `ppo_hard_full.zip` achieves **80% verified WAF bypass rate** on live Coraza + OWASP CRS (Paranoia Level 1) across all 3 hard difficulty scenarios.
 
+⚠️ **Note**: The 80% live WAF bypass rate is **unverified from this checkout** — the associated model artifact, raw evaluation logs, and live-lab reproduction steps are not included in this repository. Treat this as a historical claim; independent reproduction requires the Coraza/Juice Shop lab and the original trained model.
+
+## Known Limitations
+
+- **Canonical evaluator** requires a trained model checkpoint; random/heuristic policy support is not implemented.
+- **Scenario selection** in `evaluate_canonical` is limited to explicit scenario IDs or difficulty buckets; no cross-scenario sweep.
+- **Exploit search, checkpoint training, and live bypass verification** are outside this implementation — they require the Coraza/Juice Shop lab and manual orchestration.
+- **Experimental features** (HER, multi-task) are in `experimental/` with no stability guarantees.
+
 ## Installation
 
 Requires Python 3.11 or 3.12 (supported by PyTorch and Stable-Baselines3).

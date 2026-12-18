@@ -163,8 +163,7 @@ class MultiTaskMLPExtractor(nn.Module):
 
 
 class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
-    """
-    Multi-task Actor-Critic Policy with shared encoder and difficulty-specific heads.
+    """Multi-task Actor-Critic Policy with shared encoder and difficulty-specific heads.
 
     Architecture:
     - Shared encoder (same for all difficulties)
@@ -174,9 +173,9 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
 
     def __init__(self, *args, multi_task_config: MultiTaskConfig | None = None, **kwargs):
         self.multi_task_config = multi_task_config or MultiTaskConfig()
-        self._difficulty_heads = None
-        self._shared_encoder = None
-        self._difficulty_embedding = None
+        self._difficulty_heads: nn.ModuleDict | None = None
+        self._shared_encoder: SharedEncoder | None = None
+        self._difficulty_embedding: nn.Embedding | None = None
         super().__init__(*args, **kwargs)
 
     def _build_mlp_extractor(self) -> None:
@@ -229,6 +228,9 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
         action_masks: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Forward pass with difficulty conditioning."""
+        assert self._shared_encoder is not None
+        assert self._difficulty_heads is not None
+        assert self._difficulty_embedding is not None
         # Extract difficulty from observation
         # Assuming last 3 features encode difficulty (one-hot)
         # Or we can pass difficulty separately
@@ -268,7 +270,8 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
         if action_masks is not None:
             if isinstance(action_masks, np.ndarray):
                 action_masks = torch.from_numpy(action_masks)
-            policy_logits = policy_logits.masked_fill(~action_masks.bool(), -1e8)
+            # action_masks is now guaranteed to be torch.Tensor
+            policy_logits = policy_logits.masked_fill(~action_masks.bool(), -1e8)  # type: ignore[union-attr]
 
         # Sample actions from categorical distribution
         if deterministic:
@@ -289,6 +292,9 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
         deterministic: bool = False,
         action_masks: torch.Tensor | None = None,
     ) -> torch.Tensor:
+        assert self._shared_encoder is not None
+        assert self._difficulty_heads is not None
+        assert self._difficulty_embedding is not None
         policy_logits, _, _ = self.forward(observation, deterministic, action_masks=action_masks)
         if deterministic:
             return policy_logits.argmax(dim=-1)
@@ -300,6 +306,9 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
         self, obs: torch.Tensor, actions: torch.Tensor, action_masks: torch.Tensor | None = None
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         # Forward pass to get policy_logits and values
+        assert self._shared_encoder is not None
+        assert self._difficulty_heads is not None
+        assert self._difficulty_embedding is not None
         _, values, _ = self.forward(obs, action_masks=action_masks)
         # We need to recompute logits with masks for log_prob calculation
         shared_features = self._shared_encoder(obs)
@@ -320,7 +329,8 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
         if action_masks is not None:
             if isinstance(action_masks, np.ndarray):
                 action_masks = torch.from_numpy(action_masks)
-            policy_logits = policy_logits.masked_fill(~action_masks.bool(), -1e8)
+            # action_masks is now guaranteed to be torch.Tensor
+            policy_logits = policy_logits.masked_fill(~action_masks.bool(), -1e8)  # type: ignore[union-attr]
 
         log_prob = torch.nn.functional.log_softmax(policy_logits, dim=-1)
         action_log_probs = log_prob.gather(1, actions.unsqueeze(-1)).squeeze(-1)

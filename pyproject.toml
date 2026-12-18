@@ -81,6 +81,7 @@ exclude = [
     "dist",
     "build",
     "*.egg-info",
+    "src/smart_api_mutator/experimental",
 ]
 reportGeneralTypeIssues = true
 reportUnusedFunction = false

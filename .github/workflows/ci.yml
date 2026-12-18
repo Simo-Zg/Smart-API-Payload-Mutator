@@ -5,6 +5,7 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+  workflow_dispatch:
 
 jobs:
   lint-and-typecheck:
@@ -81,7 +82,7 @@ jobs:
       - name: Wait for health checks
         run: |
           for i in {1..30}; do
-            if curl -f http://127.0.0.1:8080/health > /dev/null 2>&1; then
+            if curl -f http://127.0.0.1:8080/__lab_health > /dev/null 2>&1; then
               echo "Lab is healthy"
               exit 0
             fi
@@ -92,6 +93,7 @@ jobs:
       - name: Run local lab integration tests
         run: pytest tests/ -v -m local_lab --tb=short
       - name: Cleanup
+        if: always()
         run: docker compose -f docker-compose.lab.yml down -v
 
   pre-commit:
