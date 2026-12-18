@@ -5,7 +5,14 @@ from __future__ import annotations
 import json
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import matplotlib.pyplot as plt
+    import matplotlib.ticker as mticker
+    import numpy as np
+    import pandas as pd
+    import seaborn as sns
 
 try:
     import matplotlib
@@ -13,13 +20,19 @@ try:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import matplotlib.ticker as mticker
+    import numpy as np
+    import pandas as pd
     import seaborn as sns
 
     PLOTTING_AVAILABLE = True
 except ImportError:
     PLOTTING_AVAILABLE = False
-
-import numpy as np
+    if not TYPE_CHECKING:
+        plt = None  # type: ignore[assignment]
+        mticker = None  # type: ignore[assignment]
+        sns = None  # type: ignore[assignment]
+        pd = None  # type: ignore[assignment]
+        np = None  # type: ignore[assignment]
 
 
 def check_plotting() -> None:
@@ -85,7 +98,6 @@ def plot_ablation_comparison(
         ax.set_ylabel(metric)
         ax.tick_params(axis="x", rotation=45)
 
-        # Add value labels on bars
         for bar, val in zip(bars, values, strict=False):
             ax.annotate(
                 f"{val:.3f}",
@@ -163,7 +175,6 @@ def plot_success_heatmap(eval_jsonl: Path, output_path: Path, group_by: str = "f
 
     df = pd.DataFrame(data)
 
-    # Determine grouping
     if group_by == "family":
         if "challenge_family" not in df.columns:
             warnings.warn("No challenge_family column in data", stacklevel=2)
@@ -177,7 +188,6 @@ def plot_success_heatmap(eval_jsonl: Path, output_path: Path, group_by: str = "f
     else:
         raise ValueError(f"Unknown group_by: {group_by}")
 
-    # Compute success rates
     success_col = "verified_success"
     if success_col not in df.columns:
         success_col = "objective_verified"
@@ -231,7 +241,6 @@ def plot_scenario_comparison(eval_jsonl: Path, output_path: Path) -> None:
         warnings.warn("Required columns not found", stacklevel=2)
         return
 
-    # Compute success rates per scenario
     success_rates = df.groupby("scenario_id")["verified_success"].mean().reset_index()
     success_rates.columns = ["scenario_id", "success_rate"]
     success_rates = success_rates.sort_values("success_rate", ascending=True)
@@ -472,7 +481,6 @@ def generate_all_plots(results_dir: Path, output_dir: Path) -> dict[str, Path]:
 
     plots = {}
 
-    # Ablation plots
     ablation_path = results_dir / "ablation_results.jsonl"
     if ablation_path.exists():
         out = output_dir / "ablation_comparison.png"
@@ -483,7 +491,6 @@ def generate_all_plots(results_dir: Path, output_dir: Path) -> dict[str, Path]:
         plot_reward_ablation_summary(ablation_path, out)
         plots["ablation_summary"] = out
 
-    # Evaluation plots
     eval_path = results_dir / "eval.jsonl"
     if eval_path.exists():
         out = output_dir / "success_heatmap_family.png"
@@ -498,14 +505,12 @@ def generate_all_plots(results_dir: Path, output_dir: Path) -> dict[str, Path]:
         plot_scenario_comparison(eval_path, out)
         plots["scenario_comparison"] = out
 
-    # Diversity plots
     diversity_path = results_dir / "diversity.json"
     if diversity_path.exists():
         out = output_dir / "diversity_metrics.png"
         plot_diversity_comparison(diversity_path, out)
         plots["diversity_metrics"] = out
 
-    # Training curves
     for csv_file in results_dir.glob("*.csv"):
         if "progress" in csv_file.name or "monitor" in csv_file.name:
             out = output_dir / f"training_curves_{csv_file.stem}.png"

@@ -6,6 +6,8 @@
 **Training Timesteps per Model:** 20,000–80,000
 **Evaluation Episodes per Test:** 30–50
 
+⚠️ **Note**: The 80% live WAF bypass rate reported below is a **historical claim that cannot be verified from this checkout** — the associated model artifact (`ppo_hard_full.zip`), raw evaluation logs, and live-lab reproduction steps are not included in this repository. Independent reproduction requires the Coraza/Juice Shop lab and the original trained model.
+
 ---
 
 ## Executive Summary

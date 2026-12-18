@@ -6,6 +6,8 @@
 **Training Timesteps:** 20k–100k per model  
 **Evaluation Episodes:** 30 per test
 
+⚠️ **Note**: The 36.7% Hard success rate reported below is a **historical claim that cannot be verified from this checkout** — the associated model artifacts, raw evaluation logs, and live-lab reproduction steps are not included in this repository. Independent reproduction requires the Coraza/Juice Shop lab and the original trained models.
+
 ---
 
 ## Executive Summary

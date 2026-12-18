@@ -246,7 +246,7 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
 
         # Add difficulty embedding
         diff_emb = self._difficulty_embedding(difficulty_idx)
-        shared_features + diff_emb
+        shared_features = shared_features + diff_emb
 
         # Route through appropriate head
         policy_logits_list = []
