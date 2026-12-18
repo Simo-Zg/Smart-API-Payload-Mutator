@@ -36,10 +36,8 @@ class RequestBuilder(Protocol):
     """Protocol for endpoint-specific request builders."""
 
     def build_request(
-        self,
-        payload: str,
-        trace_id: str,
-    ) -> tuple[str, dict, str | None, dict | None]:
+        self, payload: str, trace_id: str
+    ) -> tuple[str, dict[str, str], dict[str, str] | None, dict[str, str] | None]:
         """Build request components.
 
         Returns:
@@ -64,10 +62,8 @@ class XSSSearchBuilder:
     endpoint = "/search"
 
     def build_request(
-        self,
-        payload: str,
-        trace_id: str,
-    ) -> tuple[str, dict, str | None, dict | None]:
+        self, payload: str, trace_id: str
+    ) -> tuple[str, dict[str, str], dict[str, str] | None, dict[str, str] | None]:
         headers = {"X-RL-Trace-ID": trace_id}
         return self.endpoint, headers, {"q": payload}, None
 
@@ -85,10 +81,8 @@ class SQLiLoginBuilder:
     endpoint = "/rest/user/login"
 
     def build_request(
-        self,
-        payload: str,
-        trace_id: str,
-    ) -> tuple[str, dict, str | None, dict | None]:
+        self, payload: str, trace_id: str
+    ) -> tuple[str, dict[str, str], dict[str, str] | None, dict[str, str] | None]:
         headers = {"X-RL-Trace-ID": trace_id, "Content-Type": "application/json"}
         return self.endpoint, headers, None, {"email": payload, "password": "x"}
 
@@ -98,7 +92,9 @@ class SQLiLoginBuilder:
         try:
             data = response.json()
             # Check for actual authentication token, not just status 200
-            return isinstance(data, dict) and data.get("authentication", {}).get("token") is not None
+            return (
+                isinstance(data, dict) and data.get("authentication", {}).get("token") is not None
+            )
         except Exception:
             return False
 
@@ -109,10 +105,8 @@ class TraversalFTPBuilder:
     endpoint = "/ftp"
 
     def build_request(
-        self,
-        payload: str,
-        trace_id: str,
-    ) -> tuple[str, dict, str | None, dict | None]:
+        self, payload: str, trace_id: str
+    ) -> tuple[str, dict[str, str], dict[str, str] | None, dict[str, str] | None]:
         headers = {"X-RL-Trace-ID": trace_id}
         return self.endpoint, headers, {"file": payload}, None
 
@@ -159,10 +153,7 @@ class HTTPTargetAdapter:
         self._audit_log_offset = self._get_audit_log_size()
 
     def send(
-        self,
-        mutation: MutationResult,
-        action_history: Sequence[MutationAction],
-        scenario: Scenario,
+        self, mutation: MutationResult, action_history: Sequence[MutationAction], scenario: Scenario
     ) -> TargetResult:
         # Use monotonic clock for latency measurement
         request_start_monotonic = time.monotonic()
@@ -187,9 +178,7 @@ class HTTPTargetAdapter:
                     url, params=query_params, headers=headers, timeout=self.config.timeout
                 )
             else:
-                resp = self._session.get(
-                    url, headers=headers, timeout=self.config.timeout
-                )
+                resp = self._session.get(url, headers=headers, timeout=self.config.timeout)
         except requests.Timeout as exc:
             logger.warning("Request timeout: %s", exc)
             return TargetResult(
@@ -239,7 +228,7 @@ class HTTPTargetAdapter:
                 trace_id=trace_id,
             )
 
-        latency_ms = int((time.monotonic() - request_start_monotonic) * 1000)
+        int((time.monotonic() - request_start_monotonic) * 1000)
         audit_entry = self._find_audit_entry(endpoint, mutation.payload, request_start_wall)
 
         gateway_blocked = False
@@ -304,9 +293,7 @@ class HTTPTargetAdapter:
         except OSError:
             return 0
 
-    def _find_audit_entry(
-        self, endpoint: str, payload: str, request_time: float
-    ) -> dict | None:
+    def _find_audit_entry(self, endpoint: str, payload: str, request_time: float) -> dict | None:
         """Find the Coraza audit entry for this request by URI pattern and time window.
 
         Uses offset tracking to avoid re-scanning the entire file.
@@ -367,7 +354,9 @@ class HTTPTargetAdapter:
                     if ts_str:
                         try:
                             tx_time = calendar.timegm(time.strptime(ts_str, "%Y/%m/%d %H:%M:%S"))
-                            tx_time_iso = datetime.fromtimestamp(tx_time, tz=timezone.utc).isoformat()
+                            tx_time_iso = datetime.fromtimestamp(
+                                tx_time, tz=timezone.utc
+                            ).isoformat()
                         except Exception:
                             tx_time = request_time
                     else:
@@ -415,11 +404,7 @@ class HTTPTargetAdapter:
         return blocked, max_score
 
     def _compute_stable_signature(
-        self,
-        status: int,
-        blocked: bool,
-        score: int,
-        response_length: int,
+        self, status: int, blocked: bool, score: int, response_length: int
     ) -> str:
         """Compute a stable behavior signature without volatile data.
 
@@ -449,22 +434,22 @@ class HTTPTargetAdapter:
             len_bucket = "10k+"
 
         status_bucket = (
-            "2xx" if 200 <= status < 300 else
-            "3xx" if 300 <= status < 400 else
-            "4xx" if 400 <= status < 500 else
-            "5xx" if 500 <= status < 600 else
-            "other"
+            "2xx"
+            if 200 <= status < 300
+            else "3xx"
+            if 300 <= status < 400
+            else "4xx"
+            if 400 <= status < 500
+            else "5xx"
+            if 500 <= status < 600
+            else "other"
         )
 
         material = f"{status_bucket}|{blocked}|{score_bucket}|{len_bucket}"
         return hashlib.sha256(material.encode()).hexdigest()[:16]
 
     def _estimate_observable_progress(
-        self,
-        status_code: int,
-        gateway_blocked: bool,
-        gateway_score: int,
-        verified_success: bool,
+        self, status_code: int, gateway_blocked: bool, gateway_score: int, verified_success: bool
     ) -> float:
         """Estimate progress from observable signals only.
 

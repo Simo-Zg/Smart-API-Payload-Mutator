@@ -16,9 +16,11 @@ from stable_baselines3.common.policies import ActorCriticPolicy
 # Try to import MaskableActorCriticPolicy for action masking support
 try:
     from sb3_contrib.common.maskable.policies import MaskableActorCriticPolicy
+
     BASE_ACTOR_CRITIC_POLICY = MaskableActorCriticPolicy
 except ImportError:
     from stable_baselines3.common.policies import ActorCriticPolicy
+
     BASE_ACTOR_CRITIC_POLICY = ActorCriticPolicy
 
 from .scenarios import Difficulty
@@ -27,6 +29,7 @@ from .scenarios import Difficulty
 @dataclass(frozen=True, slots=True)
 class MultiTaskConfig:
     """Configuration for multi-task architecture."""
+
     shared_encoder_dim: int = 256
     difficulty_head_dim: int = 128
     shared_layers: int = 2
@@ -38,18 +41,14 @@ class SharedEncoder(nn.Module):
     """Shared feature encoder across all difficulties."""
 
     def __init__(
-        self,
-        input_dim: int,
-        encoder_dim: int = 256,
-        num_layers: int = 2,
-        dropout: float = 0.1,
+        self, input_dim: int, encoder_dim: int = 256, num_layers: int = 2, dropout: float = 0.1
     ):
         super().__init__()
 
         layers = []
         current_dim = input_dim
 
-        for i in range(num_layers):
+        for _i in range(num_layers):
             layers.append(nn.Linear(current_dim, encoder_dim))
             layers.append(nn.ReLU())
             layers.append(nn.Dropout(dropout))
@@ -78,7 +77,7 @@ class DifficultyHead(nn.Module):
         layers = []
         current_dim = input_dim
 
-        for i in range(num_layers):
+        for _i in range(num_layers):
             layers.append(nn.Linear(current_dim, head_dim))
             layers.append(nn.ReLU())
             layers.append(nn.Dropout(dropout))
@@ -101,7 +100,7 @@ class DifficultyHead(nn.Module):
 
 class MultiTaskMLPExtractor(nn.Module):
     """MLP extractor with separate actor and critic heads for multi-task learning.
-    
+
     Does NOT store a reference to the policy to avoid circular references
     during weight initialization.
     """
@@ -126,7 +125,9 @@ class MultiTaskMLPExtractor(nn.Module):
         diff_emb = self.difficulty_embedding(obs[:, -1].long() % 3)
         return shared_features + diff_emb
 
-    def _get_head_output(self, conditioned_features: torch.Tensor, diff_idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+    def _get_head_output(
+        self, conditioned_features: torch.Tensor, diff_idx: int
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Get policy logits and value from a specific head."""
         diff_name = list(Difficulty)[diff_idx].value
         head = self.difficulty_heads[diff_name]
@@ -138,7 +139,7 @@ class MultiTaskMLPExtractor(nn.Module):
         policy_logits_list = []
         for i in range(obs.shape[0]):
             diff_idx = obs[i, -1].long().item() % 3
-            pol_logits, _ = self._get_head_output(conditioned_features[i:i+1], diff_idx)
+            pol_logits, _ = self._get_head_output(conditioned_features[i : i + 1], diff_idx)
             policy_logits_list.append(pol_logits)
 
         return torch.cat(policy_logits_list, dim=0)
@@ -152,7 +153,7 @@ class MultiTaskMLPExtractor(nn.Module):
             diff_name = list(Difficulty)[diff_idx].value
             head = self.difficulty_heads[diff_name]
             # Return the features before value_head projection (latent_dim_vf = 128)
-            features = head.features(conditioned_features[i:i+1])
+            features = head.features(conditioned_features[i : i + 1])
             value_features_list.append(features)
 
         return torch.cat(value_features_list, dim=0)
@@ -164,19 +165,14 @@ class MultiTaskMLPExtractor(nn.Module):
 class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
     """
     Multi-task Actor-Critic Policy with shared encoder and difficulty-specific heads.
-    
+
     Architecture:
     - Shared encoder (same for all difficulties)
     - Difficulty-specific policy/value heads
     - Difficulty embedding for conditioning
     """
 
-    def __init__(
-        self,
-        *args,
-        multi_task_config: MultiTaskConfig | None = None,
-        **kwargs,
-    ):
+    def __init__(self, *args, multi_task_config: MultiTaskConfig | None = None, **kwargs):
         self.multi_task_config = multi_task_config or MultiTaskConfig()
         self._difficulty_heads = None
         self._shared_encoder = None
@@ -186,7 +182,7 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
     def _build_mlp_extractor(self) -> None:
         """Build the multi-task ML extractor."""
         # Get input dimension from observation space
-        input_dim = self.observation_space.shape[0]
+        self.observation_space.shape[0]
 
         # Shared encoder
         self._shared_encoder = SharedEncoder(
@@ -197,21 +193,22 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
         )
 
         # Difficulty-specific heads
-        self._difficulty_heads = nn.ModuleDict({
-            diff.value: DifficultyHead(
-                input_dim=self.multi_task_config.shared_encoder_dim,
-                action_dim=self.action_space.n,
-                head_dim=self.multi_task_config.difficulty_head_dim,
-                num_layers=self.multi_task_config.head_layers,
-                dropout=self.multi_task_config.dropout,
-            )
-            for diff in Difficulty
-        })
+        self._difficulty_heads = nn.ModuleDict(
+            {
+                diff.value: DifficultyHead(
+                    input_dim=self.multi_task_config.shared_encoder_dim,
+                    action_dim=self.action_space.n,
+                    head_dim=self.multi_task_config.difficulty_head_dim,
+                    num_layers=self.multi_task_config.head_layers,
+                    dropout=self.multi_task_config.dropout,
+                )
+                for diff in Difficulty
+            }
+        )
 
         # Difficulty embedding
         self._difficulty_embedding = nn.Embedding(
-            len(Difficulty),
-            self.multi_task_config.shared_encoder_dim
+            len(Difficulty), self.multi_task_config.shared_encoder_dim
         )
 
         # Create a proper MLP extractor with forward_actor and forward_critic
@@ -247,7 +244,7 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
 
         # Add difficulty embedding
         diff_emb = self._difficulty_embedding(difficulty_idx)
-        conditioned_features = shared_features + diff_emb
+        shared_features + diff_emb
 
         # Route through appropriate head
         policy_logits_list = []
@@ -257,7 +254,10 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
             diff_idx = obs[i, -1].long().item() % 3
             diff_name = list(Difficulty)[diff_idx].value
             head = self._difficulty_heads[diff_name]
-            pol_logits, val = head(self._shared_encoder(obs[i:i+1]) + self._difficulty_embedding(obs[i, -1].long() % 3))
+            pol_logits, val = head(
+                self._shared_encoder(obs[i : i + 1])
+                + self._difficulty_embedding(obs[i, -1].long() % 3)
+            )
             policy_logits_list.append(pol_logits)
             value_list.append(val)
 
@@ -297,10 +297,7 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
             return dist.sample()
 
     def evaluate_actions(
-        self,
-        obs: torch.Tensor,
-        actions: torch.Tensor,
-        action_masks: torch.Tensor | None = None,
+        self, obs: torch.Tensor, actions: torch.Tensor, action_masks: torch.Tensor | None = None
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         # Forward pass to get policy_logits and values
         _, values, _ = self.forward(obs, action_masks=action_masks)
@@ -315,7 +312,7 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
             diff_idx_i = obs[i, -1].long().item() % 3
             diff_name = list(Difficulty)[diff_idx_i].value
             head = self._difficulty_heads[diff_name]
-            pol_logits, _ = head(conditioned_features[i:i+1])
+            pol_logits, _ = head(conditioned_features[i : i + 1])
             policy_logits_list.append(pol_logits)
 
         policy_logits = torch.cat(policy_logits_list, dim=0)
@@ -331,9 +328,7 @@ class MultiTaskActorCriticPolicy(BASE_ACTOR_CRITIC_POLICY):
         return values, action_log_probs, entropy
 
 
-def make_multi_task_policy(
-    multi_task_config: MultiTaskConfig | None = None,
-) -> type:
+def make_multi_task_policy(multi_task_config: MultiTaskConfig | None = None) -> type:
     """Factory to create multi-task policy class."""
     config = multi_task_config or MultiTaskConfig()
 

@@ -10,13 +10,14 @@ import pytest
 # Skip if plotting dependencies not available
 pytestmark = pytest.mark.skipif(
     False,  # We'll check at runtime
-    reason="Plotting dependencies not available"
+    reason="Plotting dependencies not available",
 )
 
 
 def test_ablation_imports() -> None:
     """Test that ablation module can be imported."""
     from smart_api_mutator import ablation
+
     assert ablation is not None
 
 
@@ -63,10 +64,7 @@ def test_ablation_runner_creation() -> None:
     from smart_api_mutator.config import ExperimentConfig
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        base_config = ExperimentConfig(
-            timesteps=1000,
-            difficulty="hard",
-        )
+        base_config = ExperimentConfig(timesteps=1000, difficulty="hard")
 
         runner = AblationExperimentRunner(
             output_dir=Path(tmpdir) / "output",
@@ -85,10 +83,7 @@ def test_config_variants() -> None:
     from smart_api_mutator.config import ExperimentConfig
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        base_config = ExperimentConfig(
-            timesteps=1000,
-            difficulty="hard",
-        )
+        base_config = ExperimentConfig(timesteps=1000, difficulty="hard")
 
         runner = AblationExperimentRunner(
             output_dir=Path(tmpdir) / "output",

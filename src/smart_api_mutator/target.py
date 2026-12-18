@@ -33,10 +33,7 @@ class TargetAdapter(Protocol):
     def reset(self, scenario: Scenario) -> None: ...
 
     def send(
-        self,
-        mutation: MutationResult,
-        action_history: Sequence[MutationAction],
-        scenario: Scenario,
+        self, mutation: MutationResult, action_history: Sequence[MutationAction], scenario: Scenario
     ) -> TargetResult: ...
 
 
@@ -51,10 +48,7 @@ class SimulatedTarget:
         del scenario
 
     def send(
-        self,
-        mutation: MutationResult,
-        action_history: Sequence[MutationAction],
-        scenario: Scenario,
+        self, mutation: MutationResult, action_history: Sequence[MutationAction], scenario: Scenario
     ) -> TargetResult:
         matched = self._matched_prefix_length(action_history, scenario.required_actions)
         raw_progress = matched / len(scenario.required_actions)
@@ -70,8 +64,7 @@ class SimulatedTarget:
             gateway_score = 0
         else:
             advanced_on_last_action = bool(action_history) and self._advanced_on_last_action(
-                action_history,
-                scenario.required_actions,
+                action_history, scenario.required_actions
             )
             visible_progress = raw_progress * scenario.feedback_scale
             if advanced_on_last_action and scenario.feedback_scale > 0:
@@ -79,7 +72,8 @@ class SimulatedTarget:
                 blocked = False
                 gateway_score = max(
                     0,
-                    scenario.gateway_threshold - round(visible_progress * scenario.gateway_threshold),
+                    scenario.gateway_threshold
+                    - round(visible_progress * scenario.gateway_threshold),
                 )
             else:
                 status_code = 403
@@ -115,8 +109,7 @@ class SimulatedTarget:
 
     @staticmethod
     def _matched_prefix_length(
-        history: Sequence[MutationAction],
-        required: Sequence[MutationAction],
+        history: Sequence[MutationAction], required: Sequence[MutationAction]
     ) -> int:
         matched = 0
         for action in history:
@@ -126,9 +119,7 @@ class SimulatedTarget:
 
     @classmethod
     def _advanced_on_last_action(
-        cls,
-        history: Sequence[MutationAction],
-        required: Sequence[MutationAction],
+        cls, history: Sequence[MutationAction], required: Sequence[MutationAction]
     ) -> bool:
         with_last = cls._matched_prefix_length(history, required)
         without_last = cls._matched_prefix_length(history[:-1], required)

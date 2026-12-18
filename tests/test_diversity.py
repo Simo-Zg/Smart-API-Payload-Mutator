@@ -80,7 +80,7 @@ def test_save_diversity_report() -> None:
             "scenario_family": "xss",
             "scenario_difficulty": "hard",
             "actions_taken": [0, 1],
-        },
+        }
     ]
 
     metrics = compute_diversity_metrics(episodes)
@@ -91,7 +91,7 @@ def test_save_diversity_report() -> None:
 
         assert output_path.exists()
 
-        with open(output_path, "r", encoding="utf-8") as f:
+        with open(output_path, encoding="utf-8") as f:
             data = json.load(f)
 
         assert data["unique_sequences"] == 1

@@ -14,4 +14,3 @@ def test_no_op_is_reported_as_unchanged() -> None:
     result = MutationEngine().apply("marker", MutationAction.NO_OP)
     assert result.payload == "marker"
     assert not result.changed
-

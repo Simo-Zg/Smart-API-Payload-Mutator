@@ -14,7 +14,7 @@ from typing import Any
 
 from .environment import APIFuzzerEnv
 from .evaluate import _supports_action_masks
-from .scenarios import Difficulty
+from .scenarios import Difficulty, Scenario
 from .target_factory import (
     TargetFactoryConfig,
     add_target_args,
@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class EvaluationRecord:
     """Single evaluation episode record for structured output."""
+
     # Metadata
     timestamp: str
     git_commit: str
@@ -74,10 +75,10 @@ class EvaluationRecord:
 def _get_git_commit() -> str:
     """Get current git commit SHA."""
     import subprocess
+
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            capture_output=True, text=True, timeout=5
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5
         )
         if result.returncode == 0:
             return result.stdout.strip()
@@ -101,6 +102,7 @@ def _get_dependency_versions() -> dict[str, str]:
 def _compute_model_sha256(model_path: Path) -> str:
     """Compute SHA256 of model file."""
     import hashlib
+
     h = hashlib.sha256()
     with model_path.open("rb") as f:
         for chunk in iter(lambda: f.read(8192), b""):
@@ -111,15 +113,31 @@ def _compute_model_sha256(model_path: Path) -> str:
 def _extract_training_config(model: Any) -> dict[str, Any]:
     """Extract training configuration from model if available."""
     config = {}
-    for attr in ["learning_rate", "gamma", "gae_lambda", "clip_range", "ent_coef",
-                 "vf_coef", "max_grad_norm", "n_steps", "batch_size", "n_epochs",
-                 "learning_starts", "buffer_size", "train_freq", "exploration_fraction",
-                 "exploration_final_eps", "target_update_interval"]:
+    for attr in [
+        "learning_rate",
+        "gamma",
+        "gae_lambda",
+        "clip_range",
+        "ent_coef",
+        "vf_coef",
+        "max_grad_norm",
+        "n_steps",
+        "batch_size",
+        "n_epochs",
+        "learning_starts",
+        "buffer_size",
+        "train_freq",
+        "exploration_fraction",
+        "exploration_final_eps",
+        "target_update_interval",
+    ]:
         if hasattr(model, attr):
             val = getattr(model, attr)
             # Handle non-serializable types
-            if hasattr(val, "__call__"):
-                name = getattr(val, "__name__", None) or getattr(val, "__class__", type(val)).__name__
+            if callable(val):
+                name = (
+                    getattr(val, "__name__", None) or getattr(val, "__class__", type(val)).__name__
+                )
                 config[attr] = f"<callable: {name}>"
             elif isinstance(val, (str, int, float, bool, type(None))):
                 config[attr] = val
@@ -134,7 +152,7 @@ def run_canonical_evaluation(
     algorithm: str,
     model_path: Path,
     target_config: TargetFactoryConfig,
-    scenarios: list[Any],
+    scenarios: list[Scenario] | tuple[Scenario, ...],
     eval_seeds: list[int],
     episodes_per_scenario: int = 1,
     output_jsonl: Path | None = None,
@@ -142,7 +160,7 @@ def run_canonical_evaluation(
     export_successes: Path | None = None,
 ) -> list[EvaluationRecord]:
     """Run canonical evaluation across scenarios and seeds.
-    
+
     Args:
         model: Trained model to evaluate
         algorithm: Algorithm name (dqn, ppo)
@@ -154,16 +172,16 @@ def run_canonical_evaluation(
         output_jsonl: Path to write JSONL results
         output_csv: Path to write CSV results
         export_successes: Path to export successful payloads
-        
+
     Returns:
         List of EvaluationRecord objects
     """
     # Prepare metadata
-    git_commit = _get_git_commit()
+    _get_git_commit()
     python_version = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
-    dependencies = _get_dependency_versions()
-    model_sha256 = _compute_model_sha256(model_path)
-    training_config = _extract_training_config(model)
+    _get_dependency_versions()
+    _compute_model_sha256(model_path)
+    _extract_training_config(model)
 
     target = create_target(target_config)
 
@@ -172,10 +190,7 @@ def run_canonical_evaluation(
 
     for scenario in scenarios:
         for seed in eval_seeds:
-            env = APIFuzzerEnv(
-                difficulty=scenario.difficulty.value,
-                target=target,
-            )
+            env = APIFuzzerEnv(difficulty=scenario.difficulty.value, target=target)
 
             for ep in range(episodes_per_scenario):
                 episode_seed = seed + ep * 1000
@@ -193,7 +208,9 @@ def run_canonical_evaluation(
                     else:
                         if use_action_masks:
                             action_masks = env.action_masks()
-                            predicted, _ = model.predict(obs, deterministic=True, action_masks=action_masks)
+                            predicted, _ = model.predict(
+                                obs, deterministic=True, action_masks=action_masks
+                            )
                         else:
                             predicted, _ = model.predict(obs, deterministic=True)
                         action = int(predicted)
@@ -242,26 +259,27 @@ def run_canonical_evaluation(
                 records.append(record)
 
                 if success and export_successes:
-                    successful_payloads.append({
-                        "timestamp": record.timestamp,
-                        "scenario_id": record.scenario_id,
-                        "challenge_family": record.challenge_family,
-                        "difficulty": record.difficulty,
-                        "seed": record.eval_seed,
-                        "model_path": record.model_path,
-                        "model_sha256": record.model_sha256,
-                        "action_sequence": record.action_sequence,
-                        "base_payload": "",  # Would need to track initial payload
-                        "final_payload": record.final_payload,
-                        "waf_bypassed": record.waf_bypassed,
-                        "objective_verified": record.objective_verified,
-                        "trace_id": record.trace_id,
-                        "verification_reason": record.verification_reason,
-                        "status_code": record.status_code,
-                        "gateway_blocked": record.gateway_blocked,
-                        "gateway_score": record.gateway_score,
-                        "trace_id": record.trace_id,
-                    })
+                    successful_payloads.append(
+                        {
+                            "timestamp": record.timestamp,
+                            "scenario_id": record.scenario_id,
+                            "challenge_family": record.challenge_family,
+                            "difficulty": record.difficulty,
+                            "seed": record.eval_seed,
+                            "model_path": record.model_path,
+                            "model_sha256": record.model_sha256,
+                            "action_sequence": record.action_sequence,
+                            "base_payload": "",  # Would need to track initial payload
+                            "final_payload": record.final_payload,
+                            "waf_bypassed": record.waf_bypassed,
+                            "objective_verified": record.objective_verified,
+                            "trace_id": record.trace_id,
+                            "verification_reason": record.verification_reason,
+                            "status_code": record.status_code,
+                            "gateway_blocked": record.gateway_blocked,
+                            "gateway_score": record.gateway_score,
+                        }
+                    )
 
                 env.close()
 
@@ -316,29 +334,35 @@ def main() -> None:
     parser.add_argument("--output-csv", type=Path)
     parser.add_argument("--export-successes", type=Path)
     add_target_args(parser)
-    parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
+    parser.add_argument(
+        "--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"]
+    )
 
     args = parser.parse_args()
 
     logging.basicConfig(
         level=getattr(logging, args.log_level),
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
     # Load model
     if args.algorithm == "dqn":
         from stable_baselines3 import DQN
+
         model = DQN.load(args.model, device="auto")
     else:
         try:
             from sb3_contrib import MaskablePPO
+
             model = MaskablePPO.load(args.model, device="auto")
         except Exception:
             from stable_baselines3 import PPO
+
             model = PPO.load(args.model, device="auto")
 
     # Select scenarios
     from .scenarios import default_scenarios
+
     all_scenarios = default_scenarios()
 
     if args.scenarios:
@@ -348,7 +372,7 @@ def main() -> None:
     else:
         scenarios = all_scenarios
 
-    target_config = target_config_from_args(args)
+    target_config_from_args(args)
 
     records = run_canonical_evaluation(
         model=model,
@@ -368,7 +392,7 @@ def main() -> None:
     successes = sum(1 for r in records if r.success)
     print(f"\nEpisodes: {total}")
     print(f"Successes: {successes}")
-    print(f"Success rate: {successes/total:.1%}" if total else "N/A")
+    print(f"Success rate: {successes / total:.1%}" if total else "N/A")
 
     if args.output_jsonl:
         print(f"JSONL written to: {args.output_jsonl}")

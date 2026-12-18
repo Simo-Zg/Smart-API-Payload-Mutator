@@ -12,7 +12,13 @@ from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv
 
 from .adaptive_curriculum import AdaptiveCurriculumCallback, AdaptiveCurriculumConfig
-from .config import ExperimentConfig, add_config_args, apply_cli_overrides, load_config_from_yaml, save_config_to_yaml
+from .config import (
+    ExperimentConfig,
+    add_config_args,
+    apply_cli_overrides,
+    load_config_from_yaml,
+    save_config_to_yaml,
+)
 from .curriculum import (
     FAMILY_ACTION_MASKS,
     CurriculumScenarioSampler,
@@ -23,12 +29,9 @@ from .curriculum import (
 from .environment import APIFuzzerEnv
 from .evaluate import evaluate_policy
 from .multi_task import MultiTaskConfig, make_multi_task_policy
+from .mutations import MutationAction
 from .scenarios import Difficulty
-from .target_factory import (
-    add_target_args,
-    create_target,
-    target_config_from_args,
-)
+from .target_factory import create_target, target_config_from_args
 
 
 def parse_args() -> argparse.Namespace:
@@ -40,20 +43,24 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", type=Path, default=Path("models/rl_api_mutator"))
     parser.add_argument("--evaluation-episodes", type=int, default=30)
     parser.add_argument(
-        "--verbose",
-        action="store_true",
-        help="Enable Stable-Baselines3 training logs",
+        "--verbose", action="store_true", help="Enable Stable-Baselines3 training logs"
     )
     # Curriculum arguments
     parser.add_argument(
-        "--curriculum",
-        action="store_true",
-        help="Enable curriculum learning for Hard difficulty",
+        "--curriculum", action="store_true", help="Enable curriculum learning for Hard difficulty"
     )
     parser.add_argument(
         "--curriculum-stage",
-        choices=("stage_1_dense", "stage_2_high", "stage_3_medium", "stage_4_medium_low",
-                 "stage_5_sparse", "stage_6_sparse_low", "stage_7_minimal", "stage_8_hard"),
+        choices=(
+            "stage_1_dense",
+            "stage_2_high",
+            "stage_3_medium",
+            "stage_4_medium_low",
+            "stage_5_sparse",
+            "stage_6_sparse_low",
+            "stage_7_minimal",
+            "stage_8_hard",
+        ),
         help="Specific curriculum stage to train on (for Hard difficulty)",
     )
     parser.add_argument(
@@ -69,30 +76,10 @@ def parse_args() -> argparse.Namespace:
         default=0.05,
         help="Entropy coefficient for PPO (encourages exploration)",
     )
-    parser.add_argument(
-        "--gae-lambda",
-        type=float,
-        default=0.95,
-        help="GAE lambda for PPO",
-    )
-    parser.add_argument(
-        "--clip-range",
-        type=float,
-        default=0.2,
-        help="PPO clip range",
-    )
-    parser.add_argument(
-        "--n-epochs",
-        type=int,
-        default=10,
-        help="PPO epochs per update",
-    )
-    parser.add_argument(
-        "--learning-rate",
-        type=float,
-        default=3e-4,
-        help="Learning rate",
-    )
+    parser.add_argument("--gae-lambda", type=float, default=0.95, help="GAE lambda for PPO")
+    parser.add_argument("--clip-range", type=float, default=0.2, help="PPO clip range")
+    parser.add_argument("--n-epochs", type=int, default=10, help="PPO epochs per update")
+    parser.add_argument("--learning-rate", type=float, default=3e-4, help="Learning rate")
     # Action masking
     parser.add_argument(
         "--action-masking",
@@ -133,48 +120,48 @@ def parse_args() -> argparse.Namespace:
     # )
     # Multi-task arguments
     parser.add_argument(
-    "--multi-task",
-    action=argparse.BooleanOptionalAction,
-    default=False,
-    help="Enable multi-task training with shared encoder and difficulty-specific heads",
+        "--multi-task",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Enable multi-task training with shared encoder and difficulty-specific heads",
     )
     parser.add_argument(
-    "--shared-encoder-dim",
-    type=int,
-    default=256,
-    help="Shared encoder dimension for multi-task training",
+        "--shared-encoder-dim",
+        type=int,
+        default=256,
+        help="Shared encoder dimension for multi-task training",
     )
     parser.add_argument(
-    "--head-dim",
-    type=int,
-    default=128,
-    help="Difficulty head dimension for multi-task training",
+        "--head-dim",
+        type=int,
+        default=128,
+        help="Difficulty head dimension for multi-task training",
     )
     # Adaptive curriculum arguments
     parser.add_argument(
-    "--adaptive-curriculum",
-    action=argparse.BooleanOptionalAction,
-    default=False,
-    help="Enable adaptive curriculum that auto-advances based on success rate",
+        "--adaptive-curriculum",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Enable adaptive curriculum that auto-advances based on success rate",
     )
     parser.add_argument(
-    "--success-threshold",
-    type=float,
-    default=0.7,
-    help="Success rate threshold for curriculum advancement",
+        "--success-threshold",
+        type=float,
+        default=0.7,
+        help="Success rate threshold for curriculum advancement",
     )
     parser.add_argument(
-    "--min-episodes-per-stage",
-    type=int,
-    default=100,
-    help="Minimum episodes per curriculum stage before advancement",
+        "--min-episodes-per-stage",
+        type=int,
+        default=100,
+        help="Minimum episodes per curriculum stage before advancement",
     )
-# # Dense reward from WAF anomaly score
+    # # Dense reward from WAF anomaly score
     parser.add_argument(
-    "--dense-reward",
-    action=argparse.BooleanOptionalAction,
-    default=True,
-    help="Use WAF anomaly score as dense reward component",
+        "--dense-reward",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Use WAF anomaly score as dense reward component",
     )
     parser.add_argument(
         "--anomaly-reward-scale",
@@ -189,7 +176,7 @@ def parse_args() -> argparse.Namespace:
 class ActionMaskingWrapper(gym.Wrapper):
     """Gymnasium wrapper that provides action masks per challenge family."""
 
-    def __init__(self, env: gym.Env, family_masks: dict[str, list[bool]]):
+    def __init__(self, env: gym.Env, family_masks: dict[str, set[MutationAction]]):
         super().__init__(env)
         self.family_masks = family_masks
         self._current_mask = np.ones(env.action_space.n, dtype=bool)
@@ -254,7 +241,7 @@ class HERReplayBufferWrapper:
 
         if max_progress > 0:
             # Episode made some progress - relabel earlier transitions
-            for i, t in enumerate(self.episode_buffer):
+            for _i, t in enumerate(self.episode_buffer):
                 if t["info"].get("progress", 0) < max_progress:
                     # Create HER relabeled transition
                     her_transition = t.copy()
@@ -294,10 +281,7 @@ class DenseRewardWrapper(gym.Wrapper):
 
         # Dense reward: negative anomaly score scaled
         # Lower anomaly score = better (closer to bypass)
-        if anomaly_score > 0:
-            dense_reward = -anomaly_score * self.scale
-        else:
-            dense_reward = 0.1 * self.scale  # Small bonus for no anomaly
+        dense_reward = -anomaly_score * self.scale if anomaly_score > 0 else 0.1 * self.scale
 
         # Bonus for progress
         progress = info.get("progress", 0)
@@ -321,10 +305,7 @@ def create_env(args: argparse.Namespace) -> gym.Env:
     sampler = None
     if scenarios is not None:
         initial_stage = args.curriculum_stage or make_curriculum_stages()[0].name
-        sampler = CurriculumScenarioSampler(
-            scenarios,
-            curriculum_stage=initial_stage,
-        )
+        sampler = CurriculumScenarioSampler(scenarios, curriculum_stage=initial_stage)
 
     # Create target adapter
     target_config = target_config_from_args(args)
@@ -367,14 +348,15 @@ def train_ppo(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
             success_threshold=args.success_threshold,
             min_episodes_per_stage=args.min_episodes_per_stage,
         )
-        callbacks.append(AdaptiveCurriculumCallback(
-            env.envs[0].unwrapped,
-            config=adaptive_config,
-            verbose=verbose,
-        ))
+        callbacks.append(
+            AdaptiveCurriculumCallback(
+                env.envs[0].unwrapped, config=adaptive_config, verbose=verbose
+            )
+        )
 
     # Combine callbacks
     from stable_baselines3.common.callbacks import CallbackList
+
     callback = CallbackList(callbacks) if callbacks else None
 
     # Prepare policy kwargs
@@ -382,30 +364,31 @@ def train_ppo(env: gym.Env, args: argparse.Namespace, verbose: int) -> Any:
 
     # Determine policy class
     if args.multi_task:
-        policy_class = make_multi_task_policy(MultiTaskConfig(
-                    shared_encoder_dim=args.shared_encoder_dim,
-                    difficulty_head_dim=args.head_dim,
-                ))
+        policy_class = make_multi_task_policy(
+            MultiTaskConfig(
+                shared_encoder_dim=args.shared_encoder_dim, difficulty_head_dim=args.head_dim
+            )
+        )
     else:
         policy_class = "MlpPolicy"
 
     model = PPO(
-            policy_class,
-            env,
-            learning_rate=args.learning_rate,
-            n_steps=2048,
-            batch_size=64,
-            n_epochs=args.n_epochs,
-            gamma=0.99,
-            gae_lambda=args.gae_lambda,
-            clip_range=args.clip_range,
-            ent_coef=args.entropy_coef,
-            vf_coef=0.5,
-            max_grad_norm=0.5,
-            policy_kwargs=policy_kwargs,
-            seed=args.seed,
-            verbose=verbose,
-        )
+        policy_class,
+        env,
+        learning_rate=args.learning_rate,
+        n_steps=2048,
+        batch_size=64,
+        n_epochs=args.n_epochs,
+        gamma=0.99,
+        gae_lambda=args.gae_lambda,
+        clip_range=args.clip_range,
+        ent_coef=args.entropy_coef,
+        vf_coef=0.5,
+        max_grad_norm=0.5,
+        policy_kwargs=policy_kwargs,
+        seed=args.seed,
+        verbose=verbose,
+    )
 
     model.learn(total_timesteps=args.timesteps, progress_bar=False, callback=callback)
     return model
@@ -473,12 +456,9 @@ def main() -> None:
         args.allow_authorized_remote_target = config.allow_authorized_remote_target
 
     try:
-        from stable_baselines3 import DQN, PPO
         from stable_baselines3.common.env_checker import check_env
     except ImportError as error:
-        raise SystemExit(
-            "Stable-Baselines3 is required: pip install -e '.[rl]'"
-        ) from error
+        raise SystemExit("Stable-Baselines3 is required: pip install -e '.[rl]'") from error
 
     # Build environment
     raw_env = create_env(args)

@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
 from typing import Any
-import warnings
 
 try:
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import matplotlib.ticker as mticker
     import seaborn as sns
+
     PLOTTING_AVAILABLE = True
 except ImportError:
     PLOTTING_AVAILABLE = False
@@ -31,7 +33,7 @@ def check_plotting() -> None:
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
     """Load JSONL file."""
     data = []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:
@@ -42,8 +44,9 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
 def load_csv(path: Path) -> list[dict[str, Any]]:
     """Load CSV file."""
     import csv
+
     data = []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
             data.append(row)
@@ -51,19 +54,22 @@ def load_csv(path: Path) -> list[dict[str, Any]]:
 
 
 def plot_ablation_comparison(
-    ablation_jsonl: Path,
-    output_path: Path,
-    metrics: list[str] = None,
+    ablation_jsonl: Path, output_path: Path, metrics: list[str] | None = None
 ) -> None:
     """Plot ablation experiment comparison."""
     check_plotting()
 
     if metrics is None:
-        metrics = ["verified_objective_rate", "mean_return", "mean_steps", "sequence_diversity_index"]
+        metrics = [
+            "verified_objective_rate",
+            "mean_return",
+            "mean_steps",
+            "sequence_diversity_index",
+        ]
 
     data = load_jsonl(ablation_jsonl)
     if not data:
-        warnings.warn("No data in ablation results")
+        warnings.warn("No data in ablation results", stacklevel=2)
         return
 
     configs = [d["config_name"] for d in data]
@@ -71,7 +77,7 @@ def plot_ablation_comparison(
     fig, axes = plt.subplots(2, 2, figsize=(12, 10))
     axes = axes.flatten()
 
-    for ax, metric in zip(axes, metrics):
+    for ax, metric in zip(axes, metrics, strict=False):
         values = [d.get(metric, 0) for d in data]
 
         bars = ax.bar(configs, values, color=sns.color_palette("husl", len(configs)))
@@ -80,9 +86,16 @@ def plot_ablation_comparison(
         ax.tick_params(axis="x", rotation=45)
 
         # Add value labels on bars
-        for bar, val in zip(bars, values):
-            ax.annotate(f"{val:.3f}", xy=(bar.get_x() + bar.get_width() / 2, val),
-                       xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", fontsize=9)
+        for bar, val in zip(bars, values, strict=False):
+            ax.annotate(
+                f"{val:.3f}",
+                xy=(bar.get_x() + bar.get_width() / 2, val),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=9,
+            )
 
     plt.tight_layout()
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -94,7 +107,7 @@ def plot_training_curves(
     csv_path: Path,
     output_path: Path,
     x_col: str = "total_timesteps",
-    y_cols: list[str] = None,
+    y_cols: list[str] | None = None,
 ) -> None:
     """Plot training curves from CSV."""
     check_plotting()
@@ -103,18 +116,26 @@ def plot_training_curves(
         y_cols = ["rollout/ep_rew_mean", "rollout/ep_len_mean", "train/loss", "train/entropy_loss"]
 
     import pandas as pd
+
     df = pd.read_csv(csv_path)
 
     if x_col not in df.columns:
-        warnings.warn(f"Column {x_col} not found in CSV")
+        warnings.warn(f"Column {x_col} not found in CSV", stacklevel=2)
         return
 
     fig, axes = plt.subplots(2, 2, figsize=(12, 10))
     axes = axes.flatten()
 
-    for ax, y_col in zip(axes, y_cols):
+    for ax, y_col in zip(axes, y_cols, strict=False):
         if y_col not in df.columns:
-            ax.text(0.5, 0.5, f"Column {y_col} not found", ha="center", va="center", transform=ax.transAxes)
+            ax.text(
+                0.5,
+                0.5,
+                f"Column {y_col} not found",
+                ha="center",
+                va="center",
+                transform=ax.transAxes,
+            )
             continue
 
         ax.plot(df[x_col], df[y_col], linewidth=1.5)
@@ -129,31 +150,28 @@ def plot_training_curves(
     plt.close()
 
 
-def plot_success_heatmap(
-    eval_jsonl: Path,
-    output_path: Path,
-    group_by: str = "family",
-) -> None:
+def plot_success_heatmap(eval_jsonl: Path, output_path: Path, group_by: str = "family") -> None:
     """Plot success rate heatmap by family/difficulty."""
     check_plotting()
 
     data = load_jsonl(eval_jsonl)
     if not data:
-        warnings.warn("No data in evaluation results")
+        warnings.warn("No data in evaluation results", stacklevel=2)
         return
 
     import pandas as pd
+
     df = pd.DataFrame(data)
 
     # Determine grouping
     if group_by == "family":
         if "challenge_family" not in df.columns:
-            warnings.warn("No challenge_family column in data")
+            warnings.warn("No challenge_family column in data", stacklevel=2)
             return
         group_col = "challenge_family"
     elif group_by == "difficulty":
         if "difficulty" not in df.columns:
-            warnings.warn("No difficulty column in data")
+            warnings.warn("No difficulty column in data", stacklevel=2)
             return
         group_col = "difficulty"
     else:
@@ -164,22 +182,31 @@ def plot_success_heatmap(
     if success_col not in df.columns:
         success_col = "objective_verified"
     if success_col not in df.columns:
-        warnings.warn(f"No success column found ({success_col})")
+        warnings.warn(f"No success column found ({success_col})", stacklevel=2)
         return
 
     pivot = df.groupby(group_col)[success_col].mean().reset_index()
     pivot.columns = [group_col, "success_rate"]
 
     fig, ax = plt.subplots(figsize=(8, 6))
-    bars = ax.barh(pivot[group_col], pivot["success_rate"], color=sns.color_palette("viridis", len(pivot)))
+    bars = ax.barh(
+        pivot[group_col], pivot["success_rate"], color=sns.color_palette("viridis", len(pivot))
+    )
     ax.set_xlabel("Success Rate")
     ax.set_title(f"Success Rate by {group_by.title()}")
     ax.set_xlim(0, 1)
     ax.xaxis.set_major_formatter(mticker.PercentFormatter(1.0))
 
-    for bar, rate in zip(bars, pivot["success_rate"]):
-        ax.annotate(f"{rate:.1%}", xy=(rate, bar.get_y() + bar.get_height() / 2),
-                   xytext=(5, 0), textcoords="offset points", ha="left", va="center", fontsize=10)
+    for bar, rate in zip(bars, pivot["success_rate"], strict=False):
+        ax.annotate(
+            f"{rate:.1%}",
+            xy=(rate, bar.get_y() + bar.get_height() / 2),
+            xytext=(5, 0),
+            textcoords="offset points",
+            ha="left",
+            va="center",
+            fontsize=10,
+        )
 
     plt.tight_layout()
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -187,23 +214,21 @@ def plot_success_heatmap(
     plt.close()
 
 
-def plot_scenario_comparison(
-    eval_jsonl: Path,
-    output_path: Path,
-) -> None:
+def plot_scenario_comparison(eval_jsonl: Path, output_path: Path) -> None:
     """Plot per-scenario success rates."""
     check_plotting()
 
     data = load_jsonl(eval_jsonl)
     if not data:
-        warnings.warn("No data in evaluation results")
+        warnings.warn("No data in evaluation results", stacklevel=2)
         return
 
     import pandas as pd
+
     df = pd.DataFrame(data)
 
     if "scenario_id" not in df.columns or "verified_success" not in df.columns:
-        warnings.warn("Required columns not found")
+        warnings.warn("Required columns not found", stacklevel=2)
         return
 
     # Compute success rates per scenario
@@ -212,16 +237,26 @@ def plot_scenario_comparison(
     success_rates = success_rates.sort_values("success_rate", ascending=True)
 
     fig, ax = plt.subplots(figsize=(10, 6))
-    bars = ax.barh(success_rates["scenario_id"], success_rates["success_rate"],
-                   color=sns.color_palette("RdYlGn", len(success_rates)))
+    bars = ax.barh(
+        success_rates["scenario_id"],
+        success_rates["success_rate"],
+        color=sns.color_palette("RdYlGn", len(success_rates)),
+    )
     ax.set_xlabel("Success Rate")
     ax.set_title("Success Rate by Scenario")
     ax.set_xlim(0, 1)
     ax.xaxis.set_major_formatter(mticker.PercentFormatter(1.0))
 
-    for bar, rate in zip(bars, success_rates["success_rate"]):
-        ax.annotate(f"{rate:.1%}", xy=(rate, bar.get_y() + bar.get_height() / 2),
-                   xytext=(5, 0), textcoords="offset points", ha="left", va="center", fontsize=9)
+    for bar, rate in zip(bars, success_rates["success_rate"], strict=False):
+        ax.annotate(
+            f"{rate:.1%}",
+            xy=(rate, bar.get_y() + bar.get_height() / 2),
+            xytext=(5, 0),
+            textcoords="offset points",
+            ha="left",
+            va="center",
+            fontsize=9,
+        )
 
     plt.tight_layout()
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -229,14 +264,11 @@ def plot_scenario_comparison(
     plt.close()
 
 
-def plot_diversity_comparison(
-    diversity_json: Path,
-    output_path: Path,
-) -> None:
+def plot_diversity_comparison(diversity_json: Path, output_path: Path) -> None:
     """Plot diversity metrics comparison."""
     check_plotting()
 
-    with open(diversity_json, "r", encoding="utf-8") as f:
+    with open(diversity_json, encoding="utf-8") as f:
         data = json.load(f)
 
     fig, axes = plt.subplots(2, 2, figsize=(12, 10))
@@ -249,13 +281,19 @@ def plot_diversity_comparison(
         ("payload_diversity_index", "Payload Diversity Index"),
     ]
 
-    for ax, (key, title) in zip(axes, metrics):
+    for ax, (key, title) in zip(axes, metrics, strict=False):
         val = data.get(key, 0)
         ax.bar([key], [val], color=sns.color_palette("husl")[0])
         ax.set_title(title)
         ax.set_ylabel("Value")
-        ax.annotate(f"{val:.3f}", xy=(0, val), xytext=(0, 3),
-                   textcoords="offset points", ha="center", va="bottom")
+        ax.annotate(
+            f"{val:.3f}",
+            xy=(0, val),
+            xytext=(0, 3),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+        )
 
     plt.tight_layout()
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -263,19 +301,17 @@ def plot_diversity_comparison(
     plt.close()
 
 
-def plot_reward_ablation_summary(
-    ablation_jsonl: Path,
-    output_path: Path,
-) -> None:
+def plot_reward_ablation_summary(ablation_jsonl: Path, output_path: Path) -> None:
     """Create a comprehensive reward ablation summary plot."""
     check_plotting()
 
     data = load_jsonl(ablation_jsonl)
     if not data:
-        warnings.warn("No data in ablation results")
+        warnings.warn("No data in ablation results", stacklevel=2)
         return
 
     import pandas as pd
+
     df = pd.DataFrame(data)
 
     fig = plt.figure(figsize=(16, 10))
@@ -292,9 +328,16 @@ def plot_reward_ablation_summary(
     ax1.set_ylim(0, 1)
     ax1.yaxis.set_major_formatter(mticker.PercentFormatter(1.0))
     ax1.tick_params(axis="x", rotation=45)
-    for bar, rate in zip(bars, rates):
-        ax1.annotate(f"{rate:.1%}", xy=(bar.get_x() + bar.get_width() / 2, rate),
-                    xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", fontsize=9)
+    for bar, rate in zip(bars, rates, strict=False):
+        ax1.annotate(
+            f"{rate:.1%}",
+            xy=(bar.get_x() + bar.get_width() / 2, rate),
+            xytext=(0, 3),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=9,
+        )
 
     # 2. Mean return
     ax2 = fig.add_subplot(gs[0, 1])
@@ -303,9 +346,16 @@ def plot_reward_ablation_summary(
     ax2.set_ylabel("Mean Return")
     ax2.set_title("Mean Episode Return")
     ax2.tick_params(axis="x", rotation=45)
-    for bar, ret in zip(bars, returns):
-        ax2.annotate(f"{ret:.2f}", xy=(bar.get_x() + bar.get_width() / 2, ret),
-                    xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", fontsize=9)
+    for bar, ret in zip(bars, returns, strict=False):
+        ax2.annotate(
+            f"{ret:.2f}",
+            xy=(bar.get_x() + bar.get_width() / 2, ret),
+            xytext=(0, 3),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=9,
+        )
 
     # 3. Mean steps
     ax3 = fig.add_subplot(gs[0, 2])
@@ -314,9 +364,16 @@ def plot_reward_ablation_summary(
     ax3.set_ylabel("Mean Steps")
     ax3.set_title("Mean Episode Length")
     ax3.tick_params(axis="x", rotation=45)
-    for bar, step in zip(bars, steps):
-        ax3.annotate(f"{step:.1f}", xy=(bar.get_x() + bar.get_width() / 2, step),
-                    xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", fontsize=9)
+    for bar, step in zip(bars, steps, strict=False):
+        ax3.annotate(
+            f"{step:.1f}",
+            xy=(bar.get_x() + bar.get_width() / 2, step),
+            xytext=(0, 3),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=9,
+        )
 
     # 4. Per-family success rates (heatmap-style)
     ax4 = fig.add_subplot(gs[1, :])
@@ -352,9 +409,16 @@ def plot_reward_ablation_summary(
     ax5.set_ylabel("Time (seconds)")
     ax5.set_title("Training Time")
     ax5.tick_params(axis="x", rotation=45)
-    for bar, t in zip(bars, times):
-        ax5.annotate(f"{t:.0f}s", xy=(bar.get_x() + bar.get_width() / 2, t),
-                    xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", fontsize=9)
+    for bar, t in zip(bars, times, strict=False):
+        ax5.annotate(
+            f"{t:.0f}s",
+            xy=(bar.get_x() + bar.get_width() / 2, t),
+            xytext=(0, 3),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=9,
+        )
 
     # 6. Scenario coverage
     ax6 = fig.add_subplot(gs[2, 1])
@@ -365,9 +429,16 @@ def plot_reward_ablation_summary(
     ax6.set_ylim(0, 1)
     ax6.yaxis.set_major_formatter(mticker.PercentFormatter(1.0))
     ax6.tick_params(axis="x", rotation=45)
-    for bar, cov in zip(bars, coverage):
-        ax6.annotate(f"{cov:.1%}", xy=(bar.get_x() + bar.get_width() / 2, cov),
-                    xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", fontsize=9)
+    for bar, cov in zip(bars, coverage, strict=False):
+        ax6.annotate(
+            f"{cov:.1%}",
+            xy=(bar.get_x() + bar.get_width() / 2, cov),
+            xytext=(0, 3),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=9,
+        )
 
     # 7. Steps to success
     ax7 = fig.add_subplot(gs[2, 2])
@@ -376,9 +447,16 @@ def plot_reward_ablation_summary(
     ax7.set_ylabel("Steps")
     ax7.set_title("Mean Steps to Success")
     ax7.tick_params(axis="x", rotation=45)
-    for bar, s in zip(bars, steps_succ):
-        ax7.annotate(f"{s:.1f}", xy=(bar.get_x() + bar.get_width() / 2, s),
-                    xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", fontsize=9)
+    for bar, s in zip(bars, steps_succ, strict=False):
+        ax7.annotate(
+            f"{s:.1f}",
+            xy=(bar.get_x() + bar.get_width() / 2, s),
+            xytext=(0, 3),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=9,
+        )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(output_path, dpi=150, bbox_inches="tight")

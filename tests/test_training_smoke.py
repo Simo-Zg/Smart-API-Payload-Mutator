@@ -53,12 +53,7 @@ def test_dqn_smoke_train_save_load_evaluate() -> None:
         loaded_model = DQN.load(model_path)
 
         # Evaluate
-        summary = evaluate_policy(
-            episodes=5,
-            seed=100,
-            difficulty="easy",
-            model=loaded_model,
-        )
+        summary = evaluate_policy(episodes=5, seed=100, difficulty="easy", model=loaded_model)
 
         assert summary.episodes == 5
         assert 0 <= summary.successes <= 5
@@ -107,12 +102,7 @@ def test_ppo_smoke_train_save_load_evaluate() -> None:
         loaded_model = PPO.load(model_path)
 
         # Evaluate
-        summary = evaluate_policy(
-            episodes=5,
-            seed=100,
-            difficulty="easy",
-            model=loaded_model,
-        )
+        summary = evaluate_policy(episodes=5, seed=100, difficulty="easy", model=loaded_model)
 
         assert summary.episodes == 5
         assert 0 <= summary.successes <= 5
@@ -162,12 +152,7 @@ def test_maskable_ppo_smoke_train_save_load_evaluate() -> None:
         loaded_model = MaskablePPO.load(model_path)
 
         # Evaluate with action masks
-        summary = evaluate_policy(
-            episodes=5,
-            seed=100,
-            difficulty="easy",
-            model=loaded_model,
-        )
+        summary = evaluate_policy(episodes=5, seed=100, difficulty="easy", model=loaded_model)
 
         assert summary.episodes == 5
         assert 0 <= summary.successes <= 5

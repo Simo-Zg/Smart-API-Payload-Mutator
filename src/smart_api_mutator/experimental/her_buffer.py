@@ -35,16 +35,18 @@ from stable_baselines3.common.type_aliases import RolloutBufferSamples
 # Try to import MaskableRolloutBuffer for action masking support
 try:
     from sb3_contrib.common.maskable.buffers import MaskableRolloutBuffer
+
     BASE_BUFFER: type = MaskableRolloutBuffer
 except ImportError:
     from stable_baselines3.common.buffers import RolloutBuffer
-    BASE_BUFFER: type = RolloutBuffer
 
+    BASE_BUFFER: type = RolloutBuffer
 
 
 @dataclass(frozen=True, slots=True)
 class HERConfig:
     """Configuration for HER replay."""
+
     n_sampled_goal: int = 4
     goal_selection_strategy: str = "future"  # "future", "final", "episode"
     min_episode_length: int = 2
@@ -53,7 +55,7 @@ class HERConfig:
 class MaskableRolloutBufferWithHER(BASE_BUFFER):
     """
     RolloutBuffer with HER support for on-policy algorithms (MaskablePPO).
-    
+
     This buffer:
     1. Stores transitions during rollout collection
     2. After each episode, generates HER relabeled transitions for achieved subgoals
@@ -106,7 +108,9 @@ class MaskableRolloutBufferWithHER(BASE_BUFFER):
     ) -> None:
         """Add transition to buffer."""
         # DEBUG
-        print(f"DEBUG add: reward={reward}, type={type(reward)}, shape={reward.shape if isinstance(reward, np.ndarray) else 'N/A'}")
+        print(
+            f"DEBUG add: reward={reward}, type={type(reward)}, shape={reward.shape if isinstance(reward, np.ndarray) else 'N/A'}"
+        )
         # Track episode boundaries
         if episode_start and self.pos > 0:
             # Previous episode ended - process for HER
@@ -115,23 +119,37 @@ class MaskableRolloutBufferWithHER(BASE_BUFFER):
             self._episode_transitions = []
 
         # Store HER info if provided
-        self._episode_transitions.append({
-            "obs": obs.copy(),
-            "action": action.copy() if isinstance(action, np.ndarray) else action,
-            "reward": float(reward.flat[0]) if isinstance(reward, np.ndarray) else float(reward),
-            "episode_start": bool(episode_start),
-            "value": float(value.flatten()[0].item()) if isinstance(value, torch.Tensor) else value,
-            "log_prob": float(log_prob.flatten()[0].item()) if isinstance(log_prob, torch.Tensor) else log_prob,
-            "pos": self.pos,
-        })
+        self._episode_transitions.append(
+            {
+                "obs": obs.copy(),
+                "action": action.copy() if isinstance(action, np.ndarray) else action,
+                "reward": float(reward.flat[0])
+                if isinstance(reward, np.ndarray)
+                else float(reward),
+                "episode_start": bool(episode_start),
+                "value": float(value.flatten()[0].item())
+                if isinstance(value, torch.Tensor)
+                else value,
+                "log_prob": float(log_prob.flatten()[0].item())
+                if isinstance(log_prob, torch.Tensor)
+                else log_prob,
+                "pos": self.pos,
+            }
+        )
 
         # Store in base buffers
         self.observations[self.pos] = obs
         self.actions[self.pos] = action
-        self.rewards[self.pos] = float(reward.flat[0]) if isinstance(reward, np.ndarray) else float(reward)
+        self.rewards[self.pos] = (
+            float(reward.flat[0]) if isinstance(reward, np.ndarray) else float(reward)
+        )
         self.episode_starts[self.pos] = episode_start
         val = float(value.flatten()[0].item()) if isinstance(value, torch.Tensor) else float(value)
-        lp = float(log_prob.flatten()[0].item()) if isinstance(log_prob, torch.Tensor) else float(log_prob)
+        lp = (
+            float(log_prob.flatten()[0].item())
+            if isinstance(log_prob, torch.Tensor)
+            else float(log_prob)
+        )
         print(f"DEBUG add: storing value={val}, type={type(val)}, log_prob={lp}, type={type(lp)}")
         self.values[self.pos] = val
         self.log_probs[self.pos] = lp
@@ -149,11 +167,10 @@ class MaskableRolloutBufferWithHER(BASE_BUFFER):
         if len(self._episode_transitions) < self.her_config.min_episode_length:
             return
 
-        episode_length = len(self._episode_transitions)
+        len(self._episode_transitions)
 
         # Find achieved subgoals (states with progress > 0)
-        achieved_states = []
-        for i, t in enumerate(self._episode_transitions):
+        for _i, _t in enumerate(self._episode_transitions):
             # We need to check info from the original env step
             # Since we don't store info here, we check if progress was made
             # by looking at the original transition's reward or position
@@ -164,13 +181,10 @@ class MaskableRolloutBufferWithHER(BASE_BUFFER):
         # The callback will call _generate_her_transitions after processing
         pass
 
-    def add_her_transitions(
-        self,
-        her_transitions: list[dict],
-    ) -> None:
+    def add_her_transitions(self, her_transitions: list[dict]) -> None:
         """
         Add HER relabeled transitions to the buffer.
-        
+
         Args:
             her_transitions: List of dicts with obs, action, reward, done, next_obs
         """
@@ -186,7 +200,11 @@ class MaskableRolloutBufferWithHER(BASE_BUFFER):
             # Store the HER transition
             self.observations[pos] = ht["obs"]
             self.actions[pos] = np.array([ht["action"]])
-            self.rewards[pos] = float(ht["reward"].item()) if isinstance(ht["reward"], np.ndarray) else float(ht["reward"])
+            self.rewards[pos] = (
+                float(ht["reward"].item())
+                if isinstance(ht["reward"], np.ndarray)
+                else float(ht["reward"])
+            )
             self.episode_starts[pos] = False  # Not episode start
             self.her_masks[pos] = True
 
@@ -209,19 +227,15 @@ class MaskableRolloutBufferWithHER(BASE_BUFFER):
             if self.pos == self.buffer_size:
                 self.full = True
 
-    def compute_returns_and_advantage(
-        self,
-        last_values: torch.Tensor,
-        dones: np.ndarray,
-    ) -> None:
+    def compute_returns_and_advantage(self, last_values: torch.Tensor, dones: np.ndarray) -> None:
         """
         Compute returns and advantages using GAE.
-        
+
         Handles both original and HER transitions correctly.
         """
         # Convert to numpy
         last_values_np = last_values.cpu().numpy().flatten()
-        dones_np = dones.astype(np.float32)
+        dones.astype(np.float32)
 
         # Get actual number of steps
         n_steps = self.buffer_size if self.full else self.pos
@@ -258,7 +272,9 @@ class MaskableRolloutBufferWithHER(BASE_BUFFER):
                 next_value = values[step + 1]
 
             delta = rewards[step] + self.gamma * next_value * next_non_terminal - values[step]
-            advantages[step] = last_gae = delta + self.gamma * self.gae_lambda * next_non_terminal * last_gae
+            advantages[step] = last_gae = (
+                delta + self.gamma * self.gae_lambda * next_non_terminal * last_gae
+            )
 
         # Returns = advantages + values
         returns = advantages + values[:n_steps]

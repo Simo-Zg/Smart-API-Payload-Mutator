@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-import json
 
 
 @dataclass
 class DiversityMetrics:
     """Diversity metrics for a set of episodes."""
+
     # Sequence diversity
     unique_sequences: int
     total_sequences: int
@@ -40,6 +41,7 @@ class DiversityMetrics:
 def calculate_entropy(counts: dict[Any, int]) -> float:
     """Calculate Shannon entropy from counts."""
     import math
+
     total = sum(counts.values())
     if total == 0:
         return 0.0
@@ -64,9 +66,7 @@ def calculate_simpson_index(counts: dict[Any, int]) -> float:
     return 1.0 - (numerator / denominator)
 
 
-def compute_diversity_metrics(
-    episodes: list[dict[str, Any]],
-) -> DiversityMetrics:
+def compute_diversity_metrics(episodes: list[dict[str, Any]]) -> DiversityMetrics:
     """Compute diversity metrics from episode data.
 
     Episodes should contain:
@@ -207,7 +207,7 @@ def save_diversity_report(metrics: DiversityMetrics, output_path: Path) -> None:
 def load_episodes_from_jsonl(path: Path) -> list[dict[str, Any]]:
     """Load episodes from JSONL file."""
     episodes = []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:
@@ -218,7 +218,9 @@ def load_episodes_from_jsonl(path: Path) -> list[dict[str, Any]]:
 def main() -> None:
     import argparse
 
-    parser = argparse.ArgumentParser(description="Compute diversity metrics from evaluation results")
+    parser = argparse.ArgumentParser(
+        description="Compute diversity metrics from evaluation results"
+    )
     parser.add_argument("--input", type=Path, required=True, help="Input JSONL file with episodes")
     parser.add_argument("--output", type=Path, required=True, help="Output JSON file for metrics")
     args = parser.parse_args()

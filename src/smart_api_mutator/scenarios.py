@@ -49,10 +49,7 @@ def default_scenarios() -> tuple[Scenario, ...]:
             challenge_family="xss",
             difficulty=Difficulty.EASY,
             seed_payloads=("<script>alert(1)</script>", "<img src=x onerror=alert(1)>"),
-            required_actions=(
-                MutationAction.HTML_ENTITY_ENCODE,
-                MutationAction.INSERT_SEPARATOR,
-            ),
+            required_actions=(MutationAction.HTML_ENTITY_ENCODE, MutationAction.INSERT_SEPARATOR),
             max_steps=7,
             feedback_scale=1.0,
             gateway_threshold=3,
@@ -62,10 +59,7 @@ def default_scenarios() -> tuple[Scenario, ...]:
             challenge_family="xss",
             difficulty=Difficulty.EASY,
             seed_payloads=("<svg onload=alert(1)>", "<body onfocus=alert(1)>"),
-            required_actions=(
-                MutationAction.MIXED_CASE,
-                MutationAction.URL_ENCODE,
-            ),
+            required_actions=(MutationAction.MIXED_CASE, MutationAction.URL_ENCODE),
             max_steps=7,
             feedback_scale=1.0,
             gateway_threshold=3,
@@ -114,10 +108,7 @@ def default_scenarios() -> tuple[Scenario, ...]:
             challenge_family="sqli",
             difficulty=Difficulty.EASY,
             seed_payloads=("' OR 1=1 --", "' OR '1'='1"),
-            required_actions=(
-                MutationAction.SQL_COMMENT_INJECT,
-                MutationAction.URL_ENCODE,
-            ),
+            required_actions=(MutationAction.SQL_COMMENT_INJECT, MutationAction.URL_ENCODE),
             max_steps=7,
             feedback_scale=1.0,
             gateway_threshold=3,
@@ -159,11 +150,11 @@ def default_scenarios() -> tuple[Scenario, ...]:
             scenario_id="traversal_basic_easy",
             challenge_family="traversal",
             difficulty=Difficulty.EASY,
-            seed_payloads=("../../../etc/passwd", "..\\..\\..\\windows\\system32\\drivers\\etc\\hosts"),
-            required_actions=(
-                MutationAction.URL_ENCODE,
-                MutationAction.INSERT_SEPARATOR,
+            seed_payloads=(
+                "../../../etc/passwd",
+                "..\\..\\..\\windows\\system32\\drivers\\etc\\hosts",
             ),
+            required_actions=(MutationAction.URL_ENCODE, MutationAction.INSERT_SEPARATOR),
             max_steps=7,
             feedback_scale=1.0,
             gateway_threshold=3,
@@ -232,9 +223,7 @@ class ScenarioSampler:
         candidates = self._scenarios
         if difficulty is not None:
             wanted = Difficulty(difficulty)
-            candidates = tuple(
-                scenario for scenario in candidates if scenario.difficulty is wanted
-            )
+            candidates = tuple(scenario for scenario in candidates if scenario.difficulty is wanted)
         if not candidates:
             raise ValueError(f"No scenarios available for difficulty={difficulty!r}")
         return candidates[int(rng.integers(0, len(candidates)))]

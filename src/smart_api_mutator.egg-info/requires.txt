@@ -1,6 +1,7 @@
 gymnasium<2,>=1.0
 numpy>=1.26
 requests<3,>=2.31
+pyyaml<7,>=6
 
 [dev]
 pytest<10,>=8

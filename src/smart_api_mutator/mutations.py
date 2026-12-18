@@ -68,10 +68,7 @@ class MutationEngine:
         transformed = self._transform(payload, selected)
         valid = 0 < len(transformed) <= self.max_payload_length
         return MutationResult(
-            payload=transformed,
-            action=selected,
-            changed=transformed != payload,
-            valid=valid,
+            payload=transformed, action=selected, changed=transformed != payload, valid=valid
         )
 
     @staticmethod
@@ -85,9 +82,7 @@ class MutationEngine:
             return "".join(f"&#x{ord(c):x};" if c in "<>\"'&" else c for c in payload)
         if action is MutationAction.UNICODE_NORMALIZE:
             # Replace ASCII with fullwidth variants
-            return "".join(
-                chr(ord(c) + 0xFEE0) if 0x21 <= ord(c) <= 0x7E else c for c in payload
-            )
+            return "".join(chr(ord(c) + 0xFEE0) if 0x21 <= ord(c) <= 0x7E else c for c in payload)
 
         # Case transformation
         if action is MutationAction.UPPERCASE:
@@ -95,9 +90,7 @@ class MutationEngine:
         if action is MutationAction.LOWERCASE:
             return payload.lower()
         if action is MutationAction.MIXED_CASE:
-            return "".join(
-                c.upper() if i % 2 == 0 else c.lower() for i, c in enumerate(payload)
-            )
+            return "".join(c.upper() if i % 2 == 0 else c.lower() for i, c in enumerate(payload))
         if action is MutationAction.KEYWORD_CASE_VARIANT:
             # Flip case of SQL/XSS keywords
             import re

@@ -33,6 +33,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 @dataclass(frozen=True, slots=True)
 class HERConfig:
     """Configuration for HER replay."""
+
     n_sampled_goal: int = 4
     goal_selection_strategy: str = "future"  # "future", "final", "episode"
     min_episode_length: int = 2
@@ -41,17 +42,13 @@ class HERConfig:
 class HERCallback(BaseCallback):
     """
     HER Callback for Stable-Baselines3.
-    
+
     Works with both PPO (on-policy) and DQN (off-policy):
     - For PPO: Adds relabeled transitions to the rollout buffer after each episode
     - For DQN: Adds relabeled transitions to the replay buffer
     """
 
-    def __init__(
-        self,
-        her_config: HERConfig | None = None,
-        verbose: int = 0,
-    ):
+    def __init__(self, her_config: HERConfig | None = None, verbose: int = 0):
         super().__init__(verbose)
         self.config = her_config or HERConfig()
         self._episode_buffer: list[dict[str, Any]] = []
@@ -68,7 +65,9 @@ class HERCallback(BaseCallback):
             return True
 
         # Handle vectorized env - take first env
-        if isinstance(obs, list) or (hasattr(obs, "__len__") and len(obs) > 1 and not isinstance(obs, np.ndarray)):
+        if isinstance(obs, list) or (
+            hasattr(obs, "__len__") and len(obs) > 1 and not isinstance(obs, np.ndarray)
+        ):
             obs = obs[0]
             action = action[0] if isinstance(action, (list, np.ndarray)) else action
             reward = reward[0] if isinstance(reward, (list, np.ndarray)) else reward
@@ -79,11 +78,15 @@ class HERCallback(BaseCallback):
         transition = {
             "obs": obs.copy() if hasattr(obs, "copy") else obs,
             "action": int(action) if not isinstance(action, (list, np.ndarray)) else int(action[0]),
-            "reward": float(reward) if not isinstance(reward, (list, np.ndarray)) else float(reward[0]),
+            "reward": float(reward)
+            if not isinstance(reward, (list, np.ndarray))
+            else float(reward[0]),
             "done": bool(done) if not isinstance(done, (list, np.ndarray)) else bool(done[0]),
             "info": info.copy() if isinstance(info, dict) else info,
             "action_history": info.get("action_history", []) if isinstance(info, dict) else [],
-            "verified_success": info.get("verified_success", False) if isinstance(info, dict) else False,
+            "verified_success": info.get("verified_success", False)
+            if isinstance(info, dict)
+            else False,
             "progress": info.get("progress", 0.0) if isinstance(info, dict) else 0.0,
         }
         self._episode_buffer.append(transition)
@@ -135,7 +138,7 @@ class HERCallback(BaseCallback):
 
             # Sample up to n_sampled_goal
             np.random.shuffle(future_achieved)
-            sampled = future_achieved[:self.config.n_sampled_goal]
+            sampled = future_achieved[: self.config.n_sampled_goal]
 
             for goal_idx in sampled:
                 goal_transition = self._episode_buffer[goal_idx]
@@ -148,7 +151,9 @@ class HERCallback(BaseCallback):
                     "action": transition["action"],
                     "reward": her_reward,
                     "done": transition["done"],
-                    "next_obs": self._episode_buffer[min(t_idx + 1, len(self._episode_buffer) - 1)]["obs"],
+                    "next_obs": self._episode_buffer[min(t_idx + 1, len(self._episode_buffer) - 1)][
+                        "obs"
+                    ],
                     "info": transition["info"],
                 }
                 her_transitions.append(her_transition)
@@ -158,9 +163,7 @@ class HERCallback(BaseCallback):
             self._add_her_to_rollout_buffer(her_transitions)
 
     def _compute_her_reward(
-        self,
-        transition: dict[str, Any],
-        goal_transition: dict[str, Any],
+        self, transition: dict[str, Any], goal_transition: dict[str, Any]
     ) -> float:
         """Compute HER reward for relabeled transition."""
         # Get action histories
@@ -172,7 +175,7 @@ class HERCallback(BaseCallback):
 
         # Check prefix match
         match_len = 0
-        for t_a, g_a in zip(trans_actions, goal_actions):
+        for t_a, g_a in zip(trans_actions, goal_actions, strict=False):
             if t_a == g_a:
                 match_len += 1
             else:
@@ -227,9 +230,6 @@ class HERCallback(BaseCallback):
                 break
 
 
-def make_her_callback(
-    her_config: HERConfig | None = None,
-    verbose: int = 0,
-) -> BaseCallback:
+def make_her_callback(her_config: HERConfig | None = None, verbose: int = 0) -> BaseCallback:
     """Factory to create HER callback."""
     return HERCallback(her_config, verbose)

@@ -23,9 +23,9 @@ import numpy as np
 
 from .config import ExperimentConfig
 from .environment import APIFuzzerEnv
-from .train_curriculum import create_env
 from .scenarios import default_scenarios
-from .target_factory import create_target, TargetFactoryConfig
+from .target_factory import TargetFactoryConfig, create_target
+from .train_curriculum import create_env
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class AblationResult:
     """Result of a single ablation experiment."""
+
     config_name: str
     algorithm: str
     timesteps: int
@@ -92,66 +93,78 @@ class AblationExperimentRunner:
 
         if variant_name == "shaped":
             # Current shaped reward (default)
-            base_dict.update({
-                "dense_reward": True,
-                "anomaly_reward_scale": 0.02,
-                "curriculum": True,
-                "adaptive_curriculum": True,
-                "entropy_coef": 0.05,
-                "action_masking": True,
-            })
+            base_dict.update(
+                {
+                    "dense_reward": True,
+                    "anomaly_reward_scale": 0.02,
+                    "curriculum": True,
+                    "adaptive_curriculum": True,
+                    "entropy_coef": 0.05,
+                    "action_masking": True,
+                }
+            )
         elif variant_name == "sparse":
             # Sparse reward baseline
-            base_dict.update({
-                "dense_reward": False,
-                "anomaly_reward_scale": 0.0,
-                "curriculum": False,
-                "adaptive_curriculum": False,
-                "entropy_coef": 0.05,
-                "action_masking": True,
-            })
+            base_dict.update(
+                {
+                    "dense_reward": False,
+                    "anomaly_reward_scale": 0.0,
+                    "curriculum": False,
+                    "adaptive_curriculum": False,
+                    "entropy_coef": 0.05,
+                    "action_masking": True,
+                }
+            )
         elif variant_name == "sparse_curriculum":
             # Sparse with curriculum only
-            base_dict.update({
-                "dense_reward": False,
-                "anomaly_reward_scale": 0.0,
-                "curriculum": True,
-                "adaptive_curriculum": True,
-                "entropy_coef": 0.05,
-                "action_masking": True,
-            })
+            base_dict.update(
+                {
+                    "dense_reward": False,
+                    "anomaly_reward_scale": 0.0,
+                    "curriculum": True,
+                    "adaptive_curriculum": True,
+                    "entropy_coef": 0.05,
+                    "action_masking": True,
+                }
+            )
         elif variant_name == "no_entropy":
             # No entropy bonus
-            base_dict.update({
-                "dense_reward": True,
-                "anomaly_reward_scale": 0.02,
-                "curriculum": True,
-                "adaptive_curriculum": True,
-                "entropy_coef": 0.0,
-                "action_masking": True,
-            })
+            base_dict.update(
+                {
+                    "dense_reward": True,
+                    "anomaly_reward_scale": 0.02,
+                    "curriculum": True,
+                    "adaptive_curriculum": True,
+                    "entropy_coef": 0.0,
+                    "action_masking": True,
+                }
+            )
         elif variant_name == "no_masking":
             # No action masking
-            base_dict.update({
-                "dense_reward": True,
-                "anomaly_reward_scale": 0.02,
-                "curriculum": True,
-                "adaptive_curriculum": True,
-                "entropy_coef": 0.05,
-                "action_masking": False,
-            })
+            base_dict.update(
+                {
+                    "dense_reward": True,
+                    "anomaly_reward_scale": 0.02,
+                    "curriculum": True,
+                    "adaptive_curriculum": True,
+                    "entropy_coef": 0.05,
+                    "action_masking": False,
+                }
+            )
         else:
             raise ValueError(f"Unknown variant: {variant_name}")
 
         base_dict["output"] = Path(f"models/ablation_{variant_name}_seed{self.seeds[0]}.zip")
         # Add target args
-        base_dict.update({
-            "target": "simulated",
-            "base_url": "http://127.0.0.1:8080",
-            "request_timeout": 10.0,
-            "audit_log_path": Path("logs/coraza/audit.jsonl"),
-            "allow_authorized_remote_target": False,
-        })
+        base_dict.update(
+            {
+                "target": "simulated",
+                "base_url": "http://127.0.0.1:8080",
+                "request_timeout": 10.0,
+                "audit_log_path": Path("logs/coraza/audit.jsonl"),
+                "allow_authorized_remote_target": False,
+            }
+        )
         return argparse.Namespace(**base_dict)
 
     def _train_model(self, args: argparse.Namespace, seed: int) -> tuple[Any, str]:
@@ -207,10 +220,7 @@ class AblationExperimentRunner:
         return model, str(model_path)
 
     def _evaluate_model(
-        self,
-        model: Any,
-        config: argparse.Namespace,
-        seeds: list[int],
+        self, model: Any, config: argparse.Namespace, seeds: list[int]
     ) -> dict[str, Any]:
         """Evaluate model across seeds and scenarios."""
         # Select scenarios based on difficulty
@@ -232,15 +242,16 @@ class AblationExperimentRunner:
             "successes_by_difficulty": {},
         }
 
-        use_action_masks = hasattr(model, "predict") and "action_masks" in model.predict.__code__.co_varnames
+        use_action_masks = (
+            hasattr(model, "predict") and "action_masks" in model.predict.__code__.co_varnames
+        )
 
         target_config = TargetFactoryConfig(mode="simulated")
 
         for scenario in scenarios:
             for seed_offset, seed in enumerate(seeds):
                 env = APIFuzzerEnv(
-                    difficulty=config.difficulty,
-                    target=create_target(target_config, scenario),
+                    difficulty=config.difficulty, target=create_target(target_config, scenario)
                 )
                 obs, info = env.reset(seed=seed + seed_offset * 1000)
                 env.action_space.seed(seed + seed_offset * 1000)
@@ -252,7 +263,9 @@ class AblationExperimentRunner:
                 while not (terminated or truncated):
                     if use_action_masks:
                         action_masks = env.action_masks()
-                        action, _ = model.predict(obs, deterministic=True, action_masks=action_masks)
+                        action, _ = model.predict(
+                            obs, deterministic=True, action_masks=action_masks
+                        )
                     else:
                         action, _ = model.predict(obs, deterministic=True)
                     obs, reward, terminated, truncated, info = env.step(int(action))
@@ -287,7 +300,7 @@ class AblationExperimentRunner:
 
         return results
 
-    def _compute_metrics(self, results: dict[str, Any]) -> dict[str, float]:
+    def _compute_metrics(self, results: dict[str, Any]) -> dict[str, float | int]:
         """Compute aggregate metrics from raw results."""
         returns = results["episode_returns"]
         steps = results["episode_steps"]
@@ -313,7 +326,7 @@ class AblationExperimentRunner:
         metrics["scenario_coverage"] = len(scenarios_tested) / 10  # 10 total scenarios
 
         # Steps to success
-        success_steps = [s for s, succ in zip(steps, successes) if succ]
+        success_steps = [s for s, succ in zip(steps, successes, strict=False) if succ]
         if success_steps:
             metrics["steps_to_success_mean"] = float(np.mean(success_steps))
             metrics["steps_to_success_median"] = float(np.median(success_steps))
@@ -325,7 +338,9 @@ class AblationExperimentRunner:
 
     def _get_git_commit(self) -> str:
         try:
-            result = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5)
+            result = subprocess.run(
+                ["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5
+            )
             if result.returncode == 0:
                 return result.stdout.strip()
         except Exception:
@@ -358,9 +373,25 @@ class AblationExperimentRunner:
             timestamp=datetime.now(timezone.utc).isoformat(),
             git_commit=self._get_git_commit(),
             model_path=model_path,
-            **metrics,
-            results_by_family={k: {"mean_return": float(np.mean(v))} for k, v in results.get("returns_by_family", {}).items()},
-            results_by_difficulty={k: {"mean_return": float(np.mean(v))} for k, v in results.get("returns_by_difficulty", {}).items()},
+            unique_successful_payloads=int(metrics.get("unique_successful_payloads", 0)),
+            unique_successful_sequences=int(metrics.get("unique_successful_sequences", 0)),
+            verified_objective_rate=metrics["verified_objective_rate"],
+            waf_bypass_rate=metrics["waf_bypass_rate"],
+            mean_return=metrics["mean_return"],
+            median_return=metrics["median_return"],
+            mean_steps=metrics["mean_steps"],
+            median_steps=metrics["median_steps"],
+            scenario_coverage=metrics["scenario_coverage"],
+            steps_to_success_mean=metrics["steps_to_success_mean"],
+            steps_to_success_median=metrics["steps_to_success_median"],
+            results_by_family={
+                k: {"mean_return": float(np.mean(v))}
+                for k, v in results.get("returns_by_family", {}).items()
+            },
+            results_by_difficulty={
+                k: {"mean_return": float(np.mean(v))}
+                for k, v in results.get("returns_by_difficulty", {}).items()
+            },
             episode_returns=results["episode_returns"],
             episode_steps=results["episode_steps"],
             episode_successes=results["episode_successes"],
@@ -385,24 +416,27 @@ class AblationExperimentRunner:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run reward ablation experiments")
-    parser.add_argument("--variants", nargs="+", default=["shaped", "sparse", "sparse_curriculum", "no_entropy", "no_masking"])
+    parser.add_argument(
+        "--variants",
+        nargs="+",
+        default=["shaped", "sparse", "sparse_curriculum", "no_entropy", "no_masking"],
+    )
     parser.add_argument("--timesteps", type=int, default=80000)
     parser.add_argument("--seeds", nargs="+", type=int, default=[2026, 2027, 2028])
     parser.add_argument("--difficulty", choices=["easy", "medium", "hard", "mixed"], default="hard")
     parser.add_argument("--output-dir", type=Path, default=Path("results/ablation"))
     parser.add_argument("--episodes-per-scenario", type=int, default=5)
-    parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
+    parser.add_argument(
+        "--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"]
+    )
     args = parser.parse_args()
 
     logging.basicConfig(
         level=getattr(logging, args.log_level),
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
-    base_config = ExperimentConfig(
-        timesteps=args.timesteps,
-        difficulty=args.difficulty,
-    )
+    base_config = ExperimentConfig(timesteps=args.timesteps, difficulty=args.difficulty)
 
     runner = AblationExperimentRunner(
         output_dir=args.output_dir,
@@ -416,7 +450,9 @@ def main() -> None:
     # Print summary
     print("\n=== Ablation Results Summary ===")
     for r in results:
-        print(f"{r.config_name:20s} | Success: {r.verified_objective_rate:.1%} | Return: {r.mean_return:.3f} | Steps: {r.mean_steps:.1f}")
+        print(
+            f"{r.config_name:20s} | Success: {r.verified_objective_rate:.1%} | Return: {r.mean_return:.3f} | Steps: {r.mean_steps:.1f}"
+        )
 
 
 if __name__ == "__main__":

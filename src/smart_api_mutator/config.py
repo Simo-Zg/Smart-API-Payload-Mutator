@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, fields, asdict
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
-from typing import Any, Optional
 
 import yaml
 
@@ -13,6 +12,7 @@ import yaml
 @dataclass
 class ExperimentConfig:
     """Top-level experiment configuration."""
+
     name: str = "smart_api_mutator_experiment"
     description: str = ""
 
@@ -24,7 +24,7 @@ class ExperimentConfig:
     # Environment settings
     difficulty: str = "hard"  # easy, medium, hard, or "mixed"
     curriculum: bool = True
-    curriculum_stage: Optional[str] = None
+    curriculum_stage: str | None = None
 
     # Algorithm hyperparameters
     learning_rate: float = 3e-4
@@ -97,7 +97,7 @@ class ExperimentConfig:
 def load_config_from_yaml(path: str | Path) -> ExperimentConfig:
     """Load experiment configuration from YAML file."""
     path = Path(path)
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
 
     if data is None:
@@ -143,7 +143,6 @@ def apply_cli_overrides(config: ExperimentConfig, args: argparse.Namespace) -> E
         "clip_range": "clip_range",
         "n_epochs": "n_epochs",
         "anomaly_reward_scale": "anomaly_reward_scale",
-        "entropy_coef": "entropy_coef",
         "her": "her",
         "her_n_sampled_goal": "her_n_sampled_goal",
         "her_goal_strategy": "her_goal_strategy",
@@ -152,11 +151,8 @@ def apply_cli_overrides(config: ExperimentConfig, args: argparse.Namespace) -> E
         "multi_task": "multi_task",
         "shared_encoder_dim": "shared_encoder_dim",
         "head_dim": "head_dim",
-        "adaptive_curriculum": "adaptive_curriculum",
         "success_threshold": "success_threshold",
         "min_episodes_per_stage": "min_episodes_per_stage",
-        "dense_reward": "dense_reward",
-        "anomaly_reward_scale": "anomaly_reward_scale",
         "target": "target_mode",
         "base_url": "base_url",
         "request_timeout": "request_timeout",
@@ -176,13 +172,5 @@ def apply_cli_overrides(config: ExperimentConfig, args: argparse.Namespace) -> E
 def add_config_args(parser: argparse.ArgumentParser) -> None:
     """Add YAML config file argument to parser."""
     group = parser.add_argument_group("Configuration File")
-    group.add_argument(
-        "--config",
-        type=Path,
-        help="Path to YAML configuration file",
-    )
-    group.add_argument(
-        "--save-config",
-        type=Path,
-        help="Save resolved configuration to YAML file",
-    )
+    group.add_argument("--config", type=Path, help="Path to YAML configuration file")
+    group.add_argument("--save-config", type=Path, help="Save resolved configuration to YAML file")

@@ -77,7 +77,9 @@ class RewardScorer:
             if anomaly_delta > 0:
                 # Normalize by max anomaly score
                 normalized_delta = min(anomaly_delta / self.config.max_anomaly_score, 1.0)
-                components["anomaly_reduction"] = normalized_delta * self.config.anomaly_score_reward_scale
+                components["anomaly_reduction"] = (
+                    normalized_delta * self.config.anomaly_score_reward_scale
+                )
         self._previous_anomaly_score = float(target.gateway_score)
 
         if target.verified_success:
@@ -85,14 +87,10 @@ class RewardScorer:
         if truncated and not target.verified_success:
             components["truncation"] = self.config.truncation_penalty
         if target.infrastructure_error:
-            components["infrastructure_error"] = (
-                self.config.infrastructure_error_penalty
-            )
+            components["infrastructure_error"] = self.config.infrastructure_error_penalty
 
         return RewardResult(
-            total=float(sum(components.values())),
-            components=components,
-            novel_behavior=novel,
+            total=float(sum(components.values())), components=components, novel_behavior=novel
         )
 
     def _status_component(self, target: TargetResult) -> float:
@@ -109,4 +107,3 @@ class RewardScorer:
         if 500 <= target.status_code < 600:
             return self.config.server_error_penalty
         return 0.0
-

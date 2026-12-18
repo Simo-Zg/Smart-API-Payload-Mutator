@@ -8,6 +8,7 @@ License-File: LICENSE
 Requires-Dist: gymnasium<2,>=1.0
 Requires-Dist: numpy>=1.26
 Requires-Dist: requests<3,>=2.31
+Requires-Dist: pyyaml<7,>=6
 Provides-Extra: rl
 Requires-Dist: stable-baselines3<3,>=2.4; extra == "rl"
 Requires-Dist: sb3-contrib<3,>=2.4; extra == "rl"

@@ -12,10 +12,7 @@ from __future__ import annotations
 
 from .her import HERCallback, HERConfig, make_her_callback
 from .her_buffer import HERConfig as HERBufferConfig
-from .her_buffer import (
-    MaskableRolloutBufferWithHER,
-    make_her_rollout_buffer,
-)
+from .her_buffer import MaskableRolloutBufferWithHER, make_her_rollout_buffer
 
 __all__ = [
     "HERCallback",

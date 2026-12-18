@@ -15,10 +15,8 @@ from .scenarios import Difficulty, Scenario, ScenarioSampler, default_scenarios
 from .scoring import RewardScorer
 from .target import SimulatedTarget, TargetAdapter, TargetResult
 
-Observation = np.ndarray
 
-
-class APIFuzzerEnv(gym.Env[Observation, int]):
+class APIFuzzerEnv(gym.Env[np.ndarray, int]):
     """A reproducible discrete-action environment for mutation sequencing."""
 
     metadata = {"render_modes": ["ansi"], "render_fps": 1}
@@ -50,9 +48,7 @@ class APIFuzzerEnv(gym.Env[Observation, int]):
         self._family_names = tuple(
             sorted({scenario.challenge_family for scenario in self.sampler.scenarios})
         )
-        self._family_index = {
-            family: index for index, family in enumerate(self._family_names)
-        }
+        self._family_index = {family: index for index, family in enumerate(self._family_names)}
 
         self.action_space = spaces.Discrete(self.mutation_engine.action_count)
         # Runtime feedback (12), difficulty context (3), and challenge-family
@@ -61,10 +57,7 @@ class APIFuzzerEnv(gym.Env[Observation, int]):
         self._base_feature_count = 15 + len(self._family_names)
         self._observation_size = self._base_feature_count + self.action_space.n
         self.observation_space = spaces.Box(
-            low=0.0,
-            high=1.0,
-            shape=(self._observation_size,),
-            dtype=np.float32,
+            low=0.0, high=1.0, shape=(self._observation_size,), dtype=np.float32
         )
 
         self.current_scenario: Scenario | None = None
@@ -81,19 +74,14 @@ class APIFuzzerEnv(gym.Env[Observation, int]):
         self._episode_done = False
 
     def reset(
-        self,
-        *,
-        seed: int | None = None,
-        options: dict[str, Any] | None = None,
-    ) -> tuple[Observation, dict[str, Any]]:
+        self, *, seed: int | None = None, options: dict[str, Any] | None = None
+    ) -> tuple[np.ndarray, dict[str, Any]]:
         super().reset(seed=seed)
         options = options or {}
         difficulty = options.get("difficulty", self.fixed_difficulty)
         scenario_id = options.get("scenario_id")
         self.current_scenario = self.sampler.sample(
-            self.np_random,
-            difficulty=difficulty,
-            scenario_id=scenario_id,
+            self.np_random, difficulty=difficulty, scenario_id=scenario_id
         )
         seed_index = int(self.np_random.integers(0, len(self.current_scenario.seed_payloads)))
         self.payload = self.current_scenario.seed_payloads[seed_index]
@@ -113,10 +101,7 @@ class APIFuzzerEnv(gym.Env[Observation, int]):
             self.scorer._previous_anomaly_score = 0.0
         return self._get_observation(), self._get_info()
 
-    def step(
-        self,
-        action: int,
-    ) -> tuple[Observation, float, bool, bool, dict[str, Any]]:
+    def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         if self.current_scenario is None:
             raise RuntimeError("reset() must be called before step()")
         if self._episode_done:
@@ -131,11 +116,7 @@ class APIFuzzerEnv(gym.Env[Observation, int]):
         self.action_counts[int(selected_action)] += 1
         self.step_count += 1
 
-        target_result = self.target.send(
-            mutation,
-            self.action_history,
-            self.current_scenario,
-        )
+        target_result = self.target.send(mutation, self.action_history, self.current_scenario)
         terminated = target_result.verified_success
         truncated = self.step_count >= self.current_scenario.max_steps and not terminated
         reward_result = self.scorer.score(
@@ -157,63 +138,53 @@ class APIFuzzerEnv(gym.Env[Observation, int]):
         info = self._get_info()
         info["reward_terms"] = reward_result.components
         info["action_name"] = selected_action.name
-        return (
-            self._get_observation(),
-            reward_result.total,
-            terminated,
-            truncated,
-            info,
-        )
+        return (self._get_observation(), reward_result.total, terminated, truncated, info)
 
     def _get_observation(self) -> np.ndarray:
-            scenario = self.current_scenario
-            if scenario is None:
-                return np.zeros(self._observation_size, dtype=np.float32)
+        scenario = self.current_scenario
+        if scenario is None:
+            return np.zeros(self._observation_size, dtype=np.float32)
 
-            status_one_hot = np.zeros(5, dtype=np.float32)
-            gateway_score = 0.0
-            gateway_blocked = 0.0
-            if self.last_target is not None:
-                bucket = self._status_bucket(self.last_target.status_code)
-                status_one_hot[bucket] = 1.0
-                gateway_score = min(self.last_target.gateway_score / 10.0, 1.0)
-                gateway_blocked = float(self.last_target.gateway_blocked)
+        status_one_hot = np.zeros(5, dtype=np.float32)
+        gateway_score = 0.0
+        gateway_blocked = 0.0
+        if self.last_target is not None:
+            bucket = self._status_bucket(self.last_target.status_code)
+            status_one_hot[bucket] = 1.0
+            gateway_score = min(self.last_target.gateway_score / 10.0, 1.0)
+            gateway_blocked = float(self.last_target.gateway_blocked)
 
-            max_steps = float(scenario.max_steps)
-            difficulty_one_hot = np.zeros(len(Difficulty), dtype=np.float32)
-            difficulty_one_hot[list(Difficulty).index(scenario.difficulty)] = 1.0
-            family_one_hot = np.zeros(len(self._family_names), dtype=np.float32)
-            family_one_hot[self._family_index[scenario.challenge_family]] = 1.0
-            base = np.asarray(
-                [
-                    min(len(self.payload) / self.mutation_engine.max_payload_length, 1.0),
-                    min(self.step_count / max_steps, 1.0),
-                    max(0.0, 1.0 - self.step_count / max_steps),
-                    float(self.last_changed),
-                    float(self.last_novel),
-                    gateway_blocked,
-                    gateway_score,
-                    *status_one_hot,
-                    *difficulty_one_hot,
-                    *family_one_hot,
-                ],
-                dtype=np.float32,
-            )
-            normalized_action_counts = np.clip(self.action_counts / max_steps, 0.0, 1.0)
-            features = np.concatenate((base, normalized_action_counts)).astype(np.float32)
+        max_steps = float(scenario.max_steps)
+        difficulty_one_hot = np.zeros(len(Difficulty), dtype=np.float32)
+        difficulty_one_hot[list(Difficulty).index(scenario.difficulty)] = 1.0
+        family_one_hot = np.zeros(len(self._family_names), dtype=np.float32)
+        family_one_hot[self._family_index[scenario.challenge_family]] = 1.0
+        base = np.asarray(
+            [
+                min(len(self.payload) / self.mutation_engine.max_payload_length, 1.0),
+                min(self.step_count / max_steps, 1.0),
+                max(0.0, 1.0 - self.step_count / max_steps),
+                float(self.last_changed),
+                float(self.last_novel),
+                gateway_blocked,
+                gateway_score,
+                *status_one_hot,
+                *difficulty_one_hot,
+                *family_one_hot,
+            ],
+            dtype=np.float32,
+        )
+        normalized_action_counts = np.clip(self.action_counts / max_steps, 0.0, 1.0)
+        features = np.concatenate((base, normalized_action_counts)).astype(np.float32)
 
-            return features
+        return features
 
     def action_masks(self) -> np.ndarray:
         """Return the valid discrete actions for the active challenge family."""
         if self.current_scenario is None:
             return np.ones(self.action_space.n, dtype=bool)
         return np.asarray(
-            get_action_mask(
-                self.current_scenario.challenge_family,
-                self.action_space.n,
-            ),
-            dtype=bool,
+            get_action_mask(self.current_scenario.challenge_family, self.action_space.n), dtype=bool
         )
 
     def _get_info(self) -> dict[str, Any]:
@@ -225,12 +196,8 @@ class APIFuzzerEnv(gym.Env[Observation, int]):
             "step_count": self.step_count,
             "episode_return": self.episode_return,
             "status_code": self.last_target.status_code if self.last_target else None,
-            "verified_success": bool(
-                self.last_target and self.last_target.verified_success
-            ),
-            "gateway_blocked": bool(
-                self.last_target and self.last_target.gateway_blocked
-            ),
+            "verified_success": bool(self.last_target and self.last_target.verified_success),
+            "gateway_blocked": bool(self.last_target and self.last_target.gateway_blocked),
             "gateway_score": self.last_target.gateway_score if self.last_target else 0,
             "progress": self.last_target.progress if self.last_target else 0.0,
             "payload": self.payload,
@@ -240,7 +207,9 @@ class APIFuzzerEnv(gym.Env[Observation, int]):
                 self.last_target.behavior_signature if self.last_target else None
             ),
             "waf_bypassed": self.last_target.waf_bypassed if self.last_target else False,
-            "objective_verified": self.last_target.objective_verified if self.last_target else False,
+            "objective_verified": self.last_target.objective_verified
+            if self.last_target
+            else False,
             "verification_reason": self.last_target.verification_reason if self.last_target else "",
         }
 
@@ -270,4 +239,3 @@ class APIFuzzerEnv(gym.Env[Observation, int]):
         close_target = getattr(self.target, "close", None)
         if callable(close_target):
             close_target()
-

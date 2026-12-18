@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 class MaskablePredictor(Protocol):
     """Protocol for models that support action_masks in predict()."""
+
     def predict(self, observation, deterministic: bool = False, action_masks=None): ...
 
 
@@ -46,9 +47,7 @@ class EvaluationSummary:
             f"mean_steps={np.mean(self.steps):.2f}",
         ]
         for difficulty, outcomes in sorted(self.by_difficulty.items()):
-            lines.append(
-                f"{difficulty}_success_rate={sum(outcomes) / len(outcomes):.1%}"
-            )
+            lines.append(f"{difficulty}_success_rate={sum(outcomes) / len(outcomes):.1%}")
         return "\n".join(lines)
 
 
@@ -59,12 +58,14 @@ def _supports_action_masks(model: Any) -> bool:
     # Check for MaskablePPO from sb3-contrib
     try:
         from sb3_contrib import MaskablePPO
+
         return isinstance(model, MaskablePPO)
     except ImportError:
         pass
     # Fallback: check if predict signature includes action_masks
     if hasattr(model, "predict"):
         import inspect
+
         sig = inspect.signature(model.predict)
         return "action_masks" in sig.parameters
     return False
@@ -98,7 +99,9 @@ def evaluate_policy(
             else:
                 if use_action_masks:
                     action_masks = env.action_masks()
-                    predicted, _ = model.predict(observation, deterministic=True, action_masks=action_masks)
+                    predicted, _ = model.predict(
+                        observation, deterministic=True, action_masks=action_masks
+                    )
                 else:
                     predicted, _ = model.predict(observation, deterministic=True)
                 action = int(predicted)
@@ -142,9 +145,7 @@ def main() -> None:
             from sb3_contrib import MaskablePPO
             from stable_baselines3 import DQN, PPO
         except ImportError as error:
-            raise SystemExit(
-                "Stable-Baselines3 is required: pip install -e '.[rl]'"
-            ) from error
+            raise SystemExit("Stable-Baselines3 is required: pip install -e '.[rl]'") from error
 
         # Try to load as MaskablePPO first (for action masking models), then fall back
         try:
@@ -168,4 +169,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

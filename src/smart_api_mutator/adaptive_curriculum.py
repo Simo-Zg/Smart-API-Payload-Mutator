@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True, slots=True)
 class AdaptiveCurriculumConfig:
     """Configuration for adaptive curriculum learning."""
+
     success_threshold: float = 0.7  # Advance when success rate exceeds this
     min_episodes_per_stage: int = 100  # Minimum episodes before considering advance
     window_size: int = 50  # Rolling window for success rate calculation
@@ -27,17 +28,12 @@ class AdaptiveCurriculumConfig:
 class AdaptiveCurriculumCallback(BaseCallback):
     """
     Callback that automatically advances curriculum stages based on success rate.
-    
+
     Monitors episode success rate and advances to the next curriculum stage
     when the success rate exceeds a threshold for a minimum number of episodes.
     """
 
-    def __init__(
-        self,
-        env: Any,
-        config: AdaptiveCurriculumConfig | None = None,
-        verbose: int = 0,
-    ):
+    def __init__(self, env: Any, config: AdaptiveCurriculumConfig | None = None, verbose: int = 0):
         super().__init__(verbose)
         self.config = config or AdaptiveCurriculumConfig()
         self.env = env
@@ -61,7 +57,9 @@ class AdaptiveCurriculumCallback(BaseCallback):
         while hasattr(env_unwrapped, "env"):
             env_unwrapped = env_unwrapped.env
 
-        if hasattr(env_unwrapped, "sampler") and isinstance(env_unwrapped.sampler, CurriculumScenarioSampler):
+        if hasattr(env_unwrapped, "sampler") and isinstance(
+            env_unwrapped.sampler, CurriculumScenarioSampler
+        ):
             self._sampler = env_unwrapped.sampler
 
     def _on_step(self) -> bool:
@@ -140,9 +138,7 @@ class AdaptiveCurriculumCallback(BaseCallback):
 
 
 def make_adaptive_curriculum_callback(
-    env: Any,
-    config: AdaptiveCurriculumConfig | None = None,
-    verbose: int = 0,
+    env: Any, config: AdaptiveCurriculumConfig | None = None, verbose: int = 0
 ) -> BaseCallback:
     """Factory to create adaptive curriculum callback."""
     return AdaptiveCurriculumCallback(env, config, verbose)

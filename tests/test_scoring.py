@@ -63,4 +63,3 @@ def test_status_200_without_oracle_is_not_a_success() -> None:
     )
     assert "success" not in result.components
     assert result.total < scorer.config.success_reward
-

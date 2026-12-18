@@ -8,11 +8,7 @@ from pathlib import Path
 from .environment import APIFuzzerEnv
 from .evaluate import evaluate_policy
 from .scenarios import Difficulty
-from .target_factory import (
-    add_target_args,
-    create_target,
-    target_config_from_args,
-)
+from .target_factory import add_target_args, create_target, target_config_from_args
 
 
 def parse_args() -> argparse.Namespace:
@@ -23,9 +19,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", type=Path, default=Path("models/dqn_api_mutator"))
     parser.add_argument("--evaluation-episodes", type=int, default=100)
     parser.add_argument(
-        "--verbose",
-        action="store_true",
-        help="Enable Stable-Baselines3 training logs",
+        "--verbose", action="store_true", help="Enable Stable-Baselines3 training logs"
     )
     add_target_args(parser)
     return parser.parse_args()
@@ -38,9 +32,7 @@ def main() -> None:
         from stable_baselines3.common.env_checker import check_env
         from stable_baselines3.common.monitor import Monitor
     except ImportError as error:
-        raise SystemExit(
-            "Stable-Baselines3 is required: pip install -e '.[rl]'"
-        ) from error
+        raise SystemExit("Stable-Baselines3 is required: pip install -e '.[rl]'") from error
 
     # Create target adapter
     target_config = target_config_from_args(args)
@@ -85,4 +77,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

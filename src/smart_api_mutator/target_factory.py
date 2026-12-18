@@ -14,6 +14,7 @@ from .target import SimulatedTarget, TargetAdapter
 @dataclass(frozen=True, slots=True)
 class TargetFactoryConfig:
     """Configuration for target factory."""
+
     mode: Literal["simulated", "local-http"] = "simulated"
     base_url: str = "http://127.0.0.1:8080"
     timeout: float = 10.0
@@ -21,10 +22,7 @@ class TargetFactoryConfig:
     allow_remote: bool = False
 
 
-def create_target(
-    config: TargetFactoryConfig,
-    scenario: Scenario | None = None,
-) -> TargetAdapter:
+def create_target(config: TargetFactoryConfig, scenario: Scenario | None = None) -> TargetAdapter:
     """Create a target adapter based on configuration."""
     if config.mode == "simulated":
         return SimulatedTarget()
@@ -32,6 +30,7 @@ def create_target(
     if config.mode == "local-http":
         # Security check: reject non-loopback unless explicitly allowed
         from urllib.parse import urlparse
+
         parsed = urlparse(config.base_url)
         host = parsed.hostname or ""
         is_loopback = host in ("127.0.0.1", "localhost", "::1")
@@ -43,9 +42,7 @@ def create_target(
             )
 
         http_config = HTTPTargetConfig(
-            base_url=config.base_url,
-            timeout=config.timeout,
-            audit_log_path=config.audit_log_path,
+            base_url=config.base_url, timeout=config.timeout, audit_log_path=config.audit_log_path
         )
         adapter = HTTPTargetAdapter(http_config)
         if scenario is not None:

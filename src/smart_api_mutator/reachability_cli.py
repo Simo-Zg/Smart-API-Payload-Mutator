@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import sys
 from pathlib import Path
 
-from .reachability import analyze_all_scenarios, export_reachability_results, ReachabilityAnalyzer
+from .reachability import ReachabilityAnalyzer, analyze_all_scenarios, export_reachability_results
 from .scenarios import default_scenarios
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Analyze reachability of success states in mutation space")
+    parser = argparse.ArgumentParser(
+        description="Analyze reachability of success states in mutation space"
+    )
     parser.add_argument("--max-depth", type=int, default=13, help="Maximum search depth")
     parser.add_argument("--max-states", type=int, default=50000, help="Maximum states to explore")
     parser.add_argument("--scenario", type=str, help="Specific scenario ID to analyze")
@@ -22,17 +25,15 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     # Ensure unbuffered output for CLI usage
-    import sys
-    try:
-        sys.stdout.reconfigure(line_buffering=True)
-    except Exception:
-        pass
+
+    with contextlib.suppress(Exception):
+        sys.stdout.reconfigure(line_buffering=True)  # type: ignore[attr-defined]
 
     args = parse_args()
 
     if args.scenario:
         # Analyze single scenario
-        scenarios = default_scenarios()
+        default_scenarios()
         scenario = next((s for s in default_scenarios() if s.scenario_id == args.scenario), None)
         if scenario is None:
             print(f"Scenario '{args.scenario}' not found", file=sys.stderr)
@@ -55,9 +56,12 @@ def main() -> None:
         # Analyze all scenarios
         results = analyze_all_scenarios(max_depth=args.max_depth, max_states=args.max_states)
         for r in results:
-            print(f"{r.scenario_id}: reachable={r.reachable}, explored={r.states_explored}, "
-                  f"success={r.successful_states}, min_len={r.min_success_length}, "
-                  f"trunc={r.truncation_reason}", flush=True)
+            print(
+                f"{r.scenario_id}: reachable={r.reachable}, explored={r.states_explored}, "
+                f"success={r.successful_states}, min_len={r.min_success_length}, "
+                f"trunc={r.truncation_reason}",
+                flush=True,
+            )
 
         if args.output:
             export_reachability_results(results, args.output)

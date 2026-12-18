@@ -65,10 +65,7 @@ def test_action_mask_shape_and_validity() -> None:
 
 def test_required_sequence_reaches_finish_line() -> None:
     env = APIFuzzerEnv()
-    observation, info = env.reset(
-        seed=7,
-        options={"scenario_id": "xss_script_tag_easy"},
-    )
+    observation, info = env.reset(seed=7, options={"scenario_id": "xss_script_tag_easy"})
     assert env.observation_space.contains(observation)
     scenario = env.current_scenario
     assert scenario is not None
@@ -198,4 +195,3 @@ def test_local_lab_health_and_correlation() -> None:
     assert response.trace_id is not None
 
     target.close()
-
